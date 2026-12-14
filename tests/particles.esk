@@ -177,6 +177,25 @@ Result<int, string> run() {
     check("explosion: each moved 1 unit outward", outward);
     x.free(&scene);
 
+    // an explosion on the spawn point itself sends each particle a random way, at the speed
+    // it would have 1 m out (virocore 3.5.0)
+    SceneParticleEmitter c = scene_particles(&scene, at)?;
+    c.rate_per_second = Vec2{0.0, 0.0};
+    c.lifetime = Vec2{10.0, 10.0};
+    c.explosion_impulse = 2.0;
+    List_push(&c.bursts, SceneParticleBurst{SCENE_PARTICLE_TIME, Vec2{20.0, 20.0}, -1.0, 1.0, 1});
+    c.update(&scene, t)?;
+    c.update(&scene, t + 0.5)?;
+    bool away = c.count() == 20;
+    bool spread = false;
+    for (i in 0..c.count()) {
+        _SceneParticle p = c._alive.data[i];
+        if (p.pos.x != p.pos.x || !near(p.pos.length(), 1.0, 0.01)) away = false;
+        if ((p.pos - c._alive.data[0].pos).length() > 0.1) spread = true;
+    }
+    check("explosion at the spawn point: each left 1 unit", away && spread);
+    c.free(&scene);
+
     // drawn: one red particle filling the view, added onto black
     int cam = scene.add_camera(0, scene_orthographic(1.0, 0.1, 10.0));
     scene.node(cam).position = Vec3{0.0, 0.0, 2.0};
