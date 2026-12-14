@@ -322,8 +322,17 @@ void _sp_spawn(*SceneParticleEmitter self, int count, double now) {
         if (self.explosion_impulse > 0.0) {
             Vec3 dir = p.spawn_pos - self.explosion_center;
             float d = dir.length();
-            float inv = d > 0.0 ? 1.0 / d : 0.0;
-            p.init_velocity = dir * (self.explosion_impulse * inv * inv);
+            if (d < 1e-6) {
+                // a particle on the center (the default point volume and center) has no
+                // direction: it leaves a random way at the speed it would have 1 m out
+                float theta = 6.282 * _sp_rand(self);
+                float phi = (float)acos((double)(2.0 * _sp_rand(self) - 1.0));
+                Vec3 way = Vec3{(float)cos((double)theta) * (float)sin((double)phi), (float)sin((double)theta) * (float)sin((double)phi),
+                    (float)cos((double)phi)};
+                p.init_velocity = way * self.explosion_impulse;
+            } else {
+                p.init_velocity = dir * (self.explosion_impulse / (d * d));
+            }
         } else {
             p.init_velocity = _sp_initial(self, &self.velocity);
         }
