@@ -95,9 +95,14 @@ void _scene_drag_update(*SceneInput self, *Scene scene) {
     } else {
         to = self.drag_start + (self.ray.origin + self.ray.dir * self.drag_dist - self.drag_hit);
     }
-    _scene_set_world_position(scene, node, to);
-    if ((to - self.drag_last).length() < SCENE_DRAG_THRESHOLD) return;
-    self.drag_moved = true;
+    bool report = h.drag_type == SCENE_DRAG_REPORT_ONLY;
+    if (report) {
+        if ((to - self.drag_start).length() > SCENE_SWIPE_SLOP * self.drag_dist) self.drag_moved = true;
+    } else {
+        _scene_set_world_position(scene, node, to);
+    }
+    if ((to - self.drag_last).length() < (report ? SCENE_REPORT_THRESHOLD : SCENE_DRAG_THRESHOLD)) return;
+    if (!report) self.drag_moved = true;
     SceneEvent e = _scene_event(SCENE_EVENT_DRAG, SCENE_GESTURE_MOVE, &self.hit);
     e.position = to;
     self.drag_last = to;
@@ -110,7 +115,8 @@ void _scene_drag_end(*SceneInput self, *Scene scene) {
     self.dragged = -1;
     if (!scene.nodes.data[node].alive) return;
     SceneEvent e = _scene_event(SCENE_EVENT_DRAG, SCENE_GESTURE_END, &self.hit);
-    e.position = _scene_node_world_position(scene, node);
+    // a REPORT_ONLY drag ends where it last reported, the node where it was
+    e.position = self.handlers.data[node].drag_type == SCENE_DRAG_REPORT_ONLY ? self.drag_last : _scene_node_world_position(scene, node);
     _scene_send(self, node, &e);
 }
 

@@ -32,10 +32,14 @@ const int SCENE_GESTURE_END = 3;
 // How a dragged node follows the pointer (SceneInput_set_drag). FIXED_DISTANCE keeps the
 // distance from the pointer to the point that was grabbed; FIXED_DISTANCE_ORIGIN the
 // distance to the node's origin; FIXED_TO_PLANE moves the node on a plane, no farther
-// than a maximum distance from the pointer.
+// than a maximum distance from the pointer. REPORT_ONLY moves nothing: the drag reports
+// where FIXED_DISTANCE would take the node, in finer steps (SCENE_REPORT_THRESHOLD), for a
+// scroll or swipe drawn by the app; once it turns SCENE_SWIPE_SLOP about the pointer, its
+// release is not a click.
 const int SCENE_DRAG_FIXED_DISTANCE = 0;
 const int SCENE_DRAG_FIXED_DISTANCE_ORIGIN = 1;
 const int SCENE_DRAG_FIXED_TO_PLANE = 2;
+const int SCENE_DRAG_REPORT_ONLY = 3;
 
 // An event on a node. node is the node whose handler runs, target the node the ray hit
 // (node or one of its descendants). state is a SCENE_CLICK_* or SCENE_GESTURE_* value,
@@ -77,6 +81,10 @@ struct _SceneHandler {
 const float SCENE_DRAG_THRESHOLD = 0.01;
 const float SCENE_PINCH_THRESHOLD = 0.02;
 const float SCENE_ROTATE_THRESHOLD = 0.01;
+// A REPORT_ONLY drag's step (world units), and how far it turns about the pointer (radians,
+// about 1.1 degrees) before its release stops being a click.
+const float SCENE_REPORT_THRESHOLD = 0.002;
+const float SCENE_SWIPE_SLOP = 0.02;
 
 // Seconds a hover change must hold before it is reported, so a ray that flickers on a
 // node's edge does not send enter and leave every frame.
