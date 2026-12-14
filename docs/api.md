@@ -1747,18 +1747,22 @@ const int SCENE_GESTURE_END = 3;
 
 SceneEvent.state of a drag, a pinch and a rotation.
 
-### SCENE_DRAG_FIXED_DISTANCE, SCENE_DRAG_FIXED_DISTANCE_ORIGIN, SCENE_DRAG_FIXED_TO_PLANE
+### SCENE_DRAG_FIXED_DISTANCE, SCENE_DRAG_FIXED_DISTANCE_ORIGIN, SCENE_DRAG_FIXED_TO_PLANE, SCENE_DRAG_REPORT_ONLY
 
 ```eskiu
 const int SCENE_DRAG_FIXED_DISTANCE = 0;
 const int SCENE_DRAG_FIXED_DISTANCE_ORIGIN = 1;
 const int SCENE_DRAG_FIXED_TO_PLANE = 2;
+const int SCENE_DRAG_REPORT_ONLY = 3;
 ```
 
 How a dragged node follows the pointer (SceneInput_set_drag). FIXED_DISTANCE keeps the
 distance from the pointer to the point that was grabbed; FIXED_DISTANCE_ORIGIN the
 distance to the node's origin; FIXED_TO_PLANE moves the node on a plane, no farther
-than a maximum distance from the pointer.
+than a maximum distance from the pointer. REPORT_ONLY moves nothing: the drag reports
+where FIXED_DISTANCE would take the node, in finer steps (SCENE_REPORT_THRESHOLD), for a
+scroll or swipe drawn by the app; once it turns SCENE_SWIPE_SLOP about the pointer, its
+release is not a click.
 
 ### SceneEvent
 
@@ -1799,6 +1803,16 @@ const float SCENE_ROTATE_THRESHOLD = 0.01;
 
 Thresholds below which a move is not reported (ViroReact's): world units for a drag,
 scale for a pinch, radians for a rotation.
+
+### SCENE_REPORT_THRESHOLD, SCENE_SWIPE_SLOP
+
+```eskiu
+const float SCENE_REPORT_THRESHOLD = 0.002;
+const float SCENE_SWIPE_SLOP = 0.02;
+```
+
+A REPORT_ONLY drag's step (world units), and how far it turns about the pointer (radians,
+about 1.1 degrees) before its release stops being a click.
 
 ### SCENE_HOVER_HYSTERESIS
 

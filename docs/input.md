@@ -99,6 +99,10 @@ plane_normal, max_distance)` chooses how it follows the pointer:
 - `SCENE_DRAG_FIXED_TO_PLANE`: the node moves on the plane through `plane_point` with
   normal `plane_normal`, where the ray meets it within `max_distance` of the pointer's
   origin. A node more than 0.01 off the plane snaps onto it at the first move.
+- `SCENE_DRAG_REPORT_ONLY`: nothing moves. The drag reports where `SCENE_DRAG_FIXED_DISTANCE`
+  would take the node, every `SCENE_REPORT_THRESHOLD` (0.002) instead of 0.01, for a scroll
+  or swipe the app draws itself. Once it turns `SCENE_SWIPE_SLOP` (0.02 radians) about the
+  pointer, its release is not a click on the node; a press that turns less still is.
 
 ## Fuse
 

@@ -4,6 +4,16 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `SCENE_DRAG_REPORT_ONLY`: a drag that moves nothing and reports where a fixed-distance drag would take the node, in 2 mm steps; once it turns 0.02 radians about the pointer its release is not a click (ViroReact 3.5's `dragType="ReportOnly"`).
+
+### Fixed
+
+- A particle explosion centered on the spawn point sends each particle a random way at the speed it would have 1 m out; such particles stayed on the center.
+
 ## [0.3.0] - 2026-11-26
 
 ### Changed
