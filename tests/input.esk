@@ -229,6 +229,27 @@ void events(*Scene scene, int box_mesh) {
     scene.node(model).position = Vec3{0.0, 0.0, 0.0};
     List_clear(&got);
 
+    // a REPORT_ONLY drag reports where the node would go and leaves it; past its slop the
+    // release is not a click, a press that barely turns still is
+    input.set_drag(model, SCENE_DRAG_REPORT_ONLY, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 0.0, 0.0}, 0.0);
+    input.touch(scene, touch(1, GPU_TOUCH_DOWN, 200.0, 200.0, 3.3), W, H);
+    input.touch(scene, touch(1, GPU_TOUCH_MOVE, 250.0, 200.0, 3.4), W, H);
+    float reported = 0.0;
+    for (i in 0..got.size) {
+        if (got.data[i].kind == SCENE_EVENT_DRAG && got.data[i].state == SCENE_GESTURE_MOVE) reported = got.data[i].position.x;
+    }
+    check("report-only: the node stays", near(scene.node(model).position.x, 0.0, 1e-6));
+    check("report-only: where it would go reported", reported > 0.1);
+    input.touch(scene, touch(1, GPU_TOUCH_UP, 250.0, 200.0, 3.5), W, H);
+    check("report-only: a swipe is no click", count_kind(SCENE_EVENT_CLICK, SCENE_CLICKED) == 0);
+    List_clear(&got);
+    input.touch(scene, touch(1, GPU_TOUCH_DOWN, 200.0, 200.0, 3.6), W, H);
+    input.touch(scene, touch(1, GPU_TOUCH_MOVE, 201.0, 200.0, 3.65), W, H);
+    input.touch(scene, touch(1, GPU_TOUCH_UP, 201.0, 200.0, 3.7), W, H);
+    check("report-only: within the slop a click", count_kind(SCENE_EVENT_CLICK, SCENE_CLICKED) == 1);
+    input.set_drag(model, SCENE_DRAG_FIXED_DISTANCE, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 0.0, 0.0}, 0.0);
+    List_clear(&got);
+
     // pinch and rotate with two fingers
     input.off(model);
     input.on(model, SCENE_ON_PINCH | SCENE_ON_ROTATE | SCENE_ON_CLICK, void(*SceneEvent e) {
