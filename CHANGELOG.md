@@ -4,7 +4,7 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.3.1] - 2026-12-23
 
 ### Added
 
@@ -14,7 +14,7 @@ All notable changes to this package are documented here. The format follows
 
 - A particle explosion centered on the spawn point sends each particle a random way at the speed it would have 1 m out; such particles stayed on the center.
 
-## [0.3.0] - 2026-11-26
+## [0.3.0]
 
 ### Changed
 
