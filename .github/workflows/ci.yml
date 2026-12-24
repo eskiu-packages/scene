@@ -50,4 +50,6 @@ jobs:
       - name: Tests
         run: |
           export PATH="$HOME/eskiu/bin:$PATH"
-          CC=gcc eskiuc test
+          # WARP renders in software here: tests/profiling.esk's reference scene takes about a
+          # second a frame, close to the default 60 s limit.
+          CC=gcc eskiuc test --timeout 180
