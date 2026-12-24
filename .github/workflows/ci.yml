@@ -50,7 +50,9 @@ jobs:
       - name: Tests
         run: |
           export PATH="$HOME/eskiu/bin:$PATH"
-          CC=gcc eskiuc test
+          # The runner renders in software: tests/profiling.esk's reference scene draws about
+          # 450 frames at about a second each, some 8 minutes.
+          CC=gcc eskiuc test --timeout 900
       - name: Logs of the failed tests
         if: failure()
         run: for f in build/tests/*.log; do echo "== $f"; tail -40 "$f"; done
