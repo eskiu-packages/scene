@@ -597,7 +597,7 @@ void scene_shadow_shader_with(*SceneShader p, *String out) {
         "struct Draw { model: mat4x4<f32>, normal: mat4x4<f32>, lights: array<vec4<u32>, 2>, info: vec4<f32>, morph: vec4<f32> };\n"
         "@group(0) @binding(0) var<uniform> sp: Pass;\n"
         "@group(1) @binding(0) var<uniform> draw: Draw;\n"
-        "@group(1) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;\n"
+        "@group(1) @binding(1) var<storage, read> joints: array<vec4<f32>>;\n"
         "@group(1) @binding(2) var<storage, read> morph: array<vec4<f32>>;\n"
         "@group(1) @binding(3) var<storage, read> weights: array<f32>;\n"
         SCENE_DEFORM_WGSL
@@ -652,7 +652,7 @@ string _scene_shadow_wgsl =
     "struct Draw { model: mat4x4<f32>, normal: mat4x4<f32>, lights: array<vec4<u32>, 2>, info: vec4<f32>, morph: vec4<f32> };\n"
     "@group(0) @binding(0) var<uniform> sp: Pass;\n"
     "@group(1) @binding(0) var<uniform> draw: Draw;\n"
-    "@group(1) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;\n"
+    "@group(1) @binding(1) var<storage, read> joints: array<vec4<f32>>;\n"
     "@group(1) @binding(2) var<storage, read> morph: array<vec4<f32>>;\n"
     "@group(1) @binding(3) var<storage, read> weights: array<f32>;\n"
     SCENE_DEFORM_WGSL

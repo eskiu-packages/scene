@@ -4,6 +4,12 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+
+- Skinned meshes no longer stretch on Adreno GPUs (seen on an Adreno 613 with Vulkan): the joint and instance tables are read as `vec4` columns, which those drivers misread as `mat4x4` arrays in a storage buffer. The buffer layout is unchanged.
+
 ## [0.3.1] - 2026-12-23
 
 ### Added

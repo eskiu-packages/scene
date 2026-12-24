@@ -281,10 +281,16 @@ bool scene_key_shadow_catcher(int key) {
 // Morph targets and skinning, shared by the scene and shadow vertex shaders: draw.morph is
 // (vertex count, target count); morph holds two vec4s per target and vertex (position and
 // normal deltas, at (t * count + v) * 2); draw.info.z > 0.5 skins with joints.
+// joints and instances hold mat4s as four vec4 columns each: some Adreno Vulkan drivers
+// misread array<mat4x4<f32>> in a storage buffer, so the matrix is built in the shader.
 #define SCENE_DEFORM_WGSL \
-    "@group(1) @binding(4) var<storage, read> instances: array<mat4x4<f32>>;\n" \
-    "fn inst_model(ii: u32) -> mat4x4<f32> { if (draw.morph.z > 0.5) { return draw.model * instances[ii]; } return draw.model; }\n" \
-    "fn inst_normal(ii: u32) -> mat4x4<f32> { if (draw.morph.z > 0.5) { return draw.normal * instances[ii]; } return draw.normal; }\n" \
+    "@group(1) @binding(4) var<storage, read> instances: array<vec4<f32>>;\n" \
+    "fn inst_at(i: u32) -> mat4x4<f32> { let b = i * 4u;\n" \
+    "    return mat4x4<f32>(instances[b], instances[b + 1u], instances[b + 2u], instances[b + 3u]); }\n" \
+    "fn joint_at(i: u32) -> mat4x4<f32> { let b = i * 4u;\n" \
+    "    return mat4x4<f32>(joints[b], joints[b + 1u], joints[b + 2u], joints[b + 3u]); }\n" \
+    "fn inst_model(ii: u32) -> mat4x4<f32> { if (draw.morph.z > 0.5) { return draw.model * inst_at(ii); } return draw.model; }\n" \
+    "fn inst_normal(ii: u32) -> mat4x4<f32> { if (draw.morph.z > 0.5) { return draw.normal * inst_at(ii); } return draw.normal; }\n" \
     "fn morph_apply(vi: u32, p: ptr<function, vec3<f32>>, n: ptr<function, vec3<f32>>) {\n" \
     "    let count = u32(draw.morph.x);\n" \
     "    let targets = u32(draw.morph.y);\n" \
@@ -299,7 +305,7 @@ bool scene_key_shadow_catcher(int key) {
     "fn skin_matrix(j: vec4<f32>, w: vec4<f32>) -> mat4x4<f32> {\n" \
     "    if (draw.info.z < 0.5) { return mat4x4<f32>(vec4(1.0, 0.0, 0.0, 0.0), vec4(0.0, 1.0, 0.0, 0.0),\n" \
     "        vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0)); }\n" \
-    "    return joints[u32(j.x)] * w.x + joints[u32(j.y)] * w.y + joints[u32(j.z)] * w.z + joints[u32(j.w)] * w.w;\n" \
+    "    return joint_at(u32(j.x)) * w.x + joint_at(u32(j.y)) * w.y + joint_at(u32(j.z)) * w.z + joint_at(u32(j.w)) * w.w;\n" \
     "}\n"
 
 string _scene_common_wgsl =
@@ -319,7 +325,7 @@ string _scene_common_wgsl =
     "@group(0) @binding(6) var brdf_tex: texture_2d<f32>;\n"
     "@group(0) @binding(7) var ibl_samp: sampler;\n"
     "@group(1) @binding(0) var<uniform> draw: Draw;\n"
-    "@group(1) @binding(1) var<storage, read> joints: array<mat4x4<f32>>;\n"
+    "@group(1) @binding(1) var<storage, read> joints: array<vec4<f32>>;\n"
     "@group(1) @binding(2) var<storage, read> morph: array<vec4<f32>>;\n"
     "@group(1) @binding(3) var<storage, read> weights: array<f32>;\n"
     "@group(2) @binding(0) var<uniform> mat: Material;\n"
