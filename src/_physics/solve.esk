@@ -14,12 +14,17 @@ float _ph_bound_radius(*ScenePhysicsBody b) {
 // Wakes the sleeping bodies near body id: it goes away, moved, or changed shape, and they may
 // have rested on it.
 void _ph_wake_around(*ScenePhysicsWorld self, int id) {
+    _ph_wake_near(self, id, self.bodies.data[id]._pos);
+}
+
+// The same around another place, as where the body was.
+void _ph_wake_near(*ScenePhysicsWorld self, int id, Vec3 at) {
     *ScenePhysicsBody b = &self.bodies.data[id];
     float reach = _ph_bound_radius(b) + 0.05;
     for (i in 0..self.bodies.size) {
         *ScenePhysicsBody o = &self.bodies.data[i];
         if (i == id || !o.alive || !o.sleeping) continue;
-        if ((o._pos - b._pos).length() > reach + _ph_bound_radius(o)) continue;
+        if ((o._pos - at).length() > reach + _ph_bound_radius(o)) continue;
         o.sleeping = false;
         o._sleep_time = 0.0;
     }
@@ -71,6 +76,12 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
         if (!b.alive) continue;
         if (b._was_off == b.enabled) {
             b._was_off = !b.enabled;
+            // One that comes back is where its node is now: it did not travel there.
+            if (b.enabled && b.type != SCENE_BODY_DYNAMIC) {
+                _ph_read_node(b, scene);
+                b._prev_pos = b._pos;
+                b._prev_rot = b._rot;
+            }
             _ph_wake_around(self, i);
         }
         if (!b.enabled || b.type == SCENE_BODY_DYNAMIC) continue;
@@ -78,6 +89,7 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
         _ph_read_node(b, scene);
         b.linear_velocity = b.type == SCENE_BODY_KINEMATIC && h > 0.0 ? (b._pos - prev) / h : Vec3{0.0, 0.0, 0.0};
         if (_ph_shifted(b)) {
+            _ph_wake_near(self, i, b._prev_pos);
             _ph_wake_around(self, i);
             b._prev_pos = b._pos;
             b._prev_rot = b._rot;

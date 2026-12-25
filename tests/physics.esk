@@ -276,6 +276,32 @@ Result<int, string> run() {
     run_for(&w, &scene, 0.0, 3.0);
     check("the compound rests on its two boxes", near(scene.node(group).position.y, 1.5, 0.03));
     w.free();
+
+    // a floor that leaves in one frame lets a sleeping body fall
+    int slab = scene.add_node(0, "slab");
+    int parcel = scene.add_node(0, "parcel");
+    scene.node(parcel).position = Vec3{0.0, 1.0, 0.0};
+    w = scene_physics();
+    int slab_body = w.add(&scene, slab, SCENE_BODY_KINEMATIC, 0.0, scene_physics_box(Vec3{4.0, 1.0, 4.0}));
+    int parcel_body = w.add(&scene, parcel, SCENE_BODY_DYNAMIC, 1.0, scene_physics_box(Vec3{1.0, 1.0, 1.0}));
+    w.update(&scene, 0.0);
+    run_for(&w, &scene, 0.0, 4.0);
+    bool slept = w.body(parcel_body).sleeping;
+    scene.node(slab).position = Vec3{20.0, 0.0, 0.0};
+    run_for(&w, &scene, 4.0, 1.0);
+    check("falls when its floor leaves", slept && scene.node(parcel).position.y < 0.0);
+    // a body that comes back elsewhere did not travel there: it throws nothing
+    w.body(slab_body).enabled = false;
+    run_for(&w, &scene, 5.0, 0.1);
+    float y = scene.node(parcel).position.y;
+    scene.node(slab).position = Vec3{0.0, y - 1.05, 0.0};
+    w.set_shape(&scene, slab_body, scene_physics_box(Vec3{4.0, 1.0, 4.0}));
+    w.body(slab_body).enabled = true;
+    run_for(&w, &scene, 5.1, 0.017);
+    check("a body back elsewhere has no speed", w.body(slab_body).linear_velocity.length() < 0.001);
+    run_for(&w, &scene, 5.15, 1.35);
+    check("and holds what falls on it", near(scene.node(parcel).position.y, y - 0.05, 0.1));
+    w.free();
     return Ok<int, string>(0);
 }
 
