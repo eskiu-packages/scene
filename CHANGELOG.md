@@ -8,7 +8,7 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
-- Needs gpu 0.8.1.
+- Needs gpu 0.8.1 and font 0.1.1.
 
 ### Added
 
