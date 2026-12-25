@@ -11,6 +11,18 @@ All notable changes to this package are documented here. The format follows
 - A mesh takes 68 bytes a vertex on the GPU instead of 104: normals, tangents, colors and joints are half floats and weights 16-bit fractions; positions and texture coordinates stay 32-bit. `SceneGeometry` and `SCENE_VERTEX_FLOATS` are unchanged, and shaders still read `f32`. A pipeline of your own that draws a scene's meshes takes `SCENE_VERTEX_BYTES` as its stride, not `SCENE_VERTEX_FLOATS * 4`.
 - Colors past 65504 and weights outside 0 to 1 are clamped, and a mesh with a joint index past 2048 is refused.
 
+### Added
+
+- `ScenePhysicsWorld_set_shape`: another shape for a body that keeps its id, tag and handler, for a shape rebuilt often.
+
+### Fixed
+
+- A sky, an image-based light or a shadow map released and made again is shown; when the new one got the address of the old, the scene went on drawing the old picture.
+- A material given another shader program no longer reads the old one's uniform values by position: a uniform of the same name and type keeps its value, the others start at zero.
+- Physics: a sleeping body wakes when what it rests on is removed, disabled, moved or given another shape; it stayed in the air, and a kinematic platform went through it.
+- Physics: removed bodies cost nothing in the search for contacts and free their shapes.
+- Physics: every part of a compound counts in its mass (the ones past 64 did not), and more than 64 parts without volume no longer write past a buffer.
+
 ## [0.3.1] - 2026-12-23
 
 ### Changed

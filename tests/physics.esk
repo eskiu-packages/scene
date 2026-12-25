@@ -36,11 +36,60 @@ string last_tag = "";
 Vec3 last_normal;
 Vec3 last_point;
 
+// What rests asleep falls or moves when its support goes, moves or changes shape.
+void supports(*Scene scene) {
+    for (mode in 0..5) {
+        ScenePhysicsWorld w = scene_physics();
+        int floor_node = scene.add_node(0, "floor");
+        int box_node = scene.add_node(0, "box");
+        scene.node(box_node).position = Vec3{0.0, 1.0, 0.0};
+        int floor = w.add(scene, floor_node, mode == 0 ? SCENE_BODY_STATIC : SCENE_BODY_KINEMATIC, 0.0, scene_physics_box(Vec3{4.0, 1.0, 4.0}));
+        int box = w.add(scene, box_node, SCENE_BODY_DYNAMIC, 1.0, scene_physics_box(Vec3{1.0, 1.0, 1.0}));
+        w.update(scene, 0.0);
+        double t = run_for(&w, scene, 0.0, 4.0);
+        check("asleep on its support", w.body(box).sleeping);
+        if (mode == 0) w.remove(floor);
+        if (mode == 3) w.body(floor).enabled = false;
+        if (mode == 4) w.set_shape(scene, floor, scene_physics_box(Vec3{4.0, 0.2, 4.0}));
+        for (i in 1..61) {
+            if (mode == 1) scene.node(floor_node).position.y += 0.02;
+            if (mode == 2) scene.node(floor_node).position.y -= 0.02;
+            w.update(scene, t + (double)i / 60.0);
+        }
+        if (mode == 1 || mode == 2) run_for(&w, scene, t + 1.0, 1.0);
+        float y = scene.node(box_node).position.y;
+        if (mode == 0) check("falls when its support is removed", y < -2.0);
+        if (mode == 1) check("rides a platform up", near(y, 2.2, 0.05));
+        if (mode == 2) check("and down", near(y, -0.2, 0.05));
+        if (mode == 3) check("falls when its support is off", y < -2.0);
+        if (mode == 4) check("lands on its support's new shape", near(y, 0.6, 0.05) && w.bodies.size == 2);
+        w.free();
+        scene.remove(floor_node);
+        scene.remove(box_node);
+    }
+    // a compound of more than 64 parts, and one whose parts have no volume
+    ScenePhysicsWorld w = scene_physics();
+    int n = scene.add_node(0, "many");
+    ScenePhysicsShape many = scene_physics_compound();
+    ScenePhysicsShape flat = scene_physics_compound();
+    for (i in 0..100) {
+        many.add_box(Vec3{0.1, 0.1, 0.1}, Vec3{(float)i, 0.0, 0.0});
+        flat.add_box(Vec3{0.1, 0.0, 0.1}, Vec3{(float)i, 0.0, 0.0});
+    }
+    int a = w.add(scene, n, SCENE_BODY_DYNAMIC, 1.0, many);
+    int b = w.add(scene, n, SCENE_BODY_DYNAMIC, 1.0, flat);
+    check("every part counts in the center of mass", near(w.body(a)._com.x, 49.5, 0.01) && near(w.body(b)._com.x, 49.5, 0.01));
+    w.free();
+    scene.remove(n);
+}
+
 Result<int, string> run() {
     Gpu gpu = gpu_open()?;
     defer gpu.release();
     Scene scene = gpu.scene()?;
     defer scene.release();
+
+    supports(&scene);
 
     // free fall: 1 s from rest in 60 steps of 1/60 s
     ScenePhysicsWorld w = scene_physics();

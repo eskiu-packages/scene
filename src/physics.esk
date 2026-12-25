@@ -245,8 +245,10 @@ struct ScenePhysicsBody {
     List<int> _last_keys;
     List<int> _cur_keys;
     List<ScenePhysicsCollision> _cur;
+    // where it was when it last woke the bodies around it, and whether it was enabled then
     Vec3 _prev_pos;
     Quat _prev_rot;
+    bool _was_off;
 }
 
 struct _PhContact {
@@ -275,6 +277,7 @@ struct ScenePhysicsWorld {
     int iterations;
     List<ScenePhysicsBody> bodies;
     List<_PhContact> _contacts;
+    List<int> _live;
     double _last;
     double _carry;
     bool _started;
@@ -369,9 +372,9 @@ void _ph_mass(*ScenePhysicsBody b) {
     }
     b._inv_mass = 1.0 / b.mass;
     float total = 0.0;
-    float[64] w;
+    *float w = alloc<float>(n);
+    defer free((*void)w);
     for (i in 0..n) {
-        if (i >= 64) break;
         w[i] = b.shape.by_volume ? _ph_volume(&b.shape.parts.data[i]) : 1.0;
         total += w[i];
     }
@@ -380,12 +383,10 @@ void _ph_mass(*ScenePhysicsBody b) {
         total = (float)n;
     }
     for (i in 0..n) {
-        if (i >= 64) break;
         b._com = b._com + b.shape.parts.data[i].offset * (w[i] / total);
     }
     _PhMat3 inertia;
     for (i in 0..n) {
-        if (i >= 64) break;
         ScenePhysicsPart p = b.shape.parts.data[i];
         float pm = b.mass * w[i] / total;
         Vec3 d;
@@ -430,23 +431,8 @@ void _ph_read_node(*ScenePhysicsBody b, *Scene scene) {
     b._pos = t + r.rotate(b._com);
 }
 
-// Adds a body to node and returns its id. mass must be above 0 for a dynamic body and 0
-// for the others (ViroReact's rule); a wrong mass is fixed to 1 or 0. The shape is taken
-// over; the node's scale goes into it only when it is in the node's unscaled space
-// (ScenePhysicsShape.node_scale).
-int ScenePhysicsWorld_add(*ScenePhysicsWorld self, *Scene scene, int node, int type, float mass, ScenePhysicsShape shape) {
-    Scene_update(scene);
-    ScenePhysicsBody b;
-    b.node = node;
-    b.type = type;
-    b.mass = type == SCENE_BODY_DYNAMIC ? (mass > 0.0 ? mass : 1.0) : 0.0;
-    b.friction = 0.5;
-    b.restitution = 0.0;
-    b.use_gravity = true;
-    b.enabled = true;
-    b.alive = true;
-    b.tag = "";
-    // the node's scale goes into the parts of a shape in its unscaled space
+// The node's scale into the parts of a shape in its unscaled space.
+void _ph_scale_shape(*Scene scene, int node, *ScenePhysicsShape shape) {
     Vec3 t;
     Quat r;
     Vec3 s = Vec3{1.0, 1.0, 1.0};
@@ -468,6 +454,38 @@ int ScenePhysicsWorld_add(*ScenePhysicsWorld self, *Scene scene, int node, int t
         }
         p.offset = Vec3{p.offset.x * s.x, p.offset.y * s.y, p.offset.z * s.z};
     }
+}
+
+// Frees a shape's parts and their triangles.
+void _ph_free_shape(*ScenePhysicsShape s) {
+    for (k in 0..s.parts.size) {
+        *_PhTriangles t = s.parts.data[k].tris;
+        if (t != null) {
+            t.corners.free();
+            free((*void)t);
+        }
+    }
+    s.parts.free();
+    s.parts = List<ScenePhysicsPart>{};
+}
+
+// Adds a body to node and returns its id. mass must be above 0 for a dynamic body and 0
+// for the others (ViroReact's rule); a wrong mass is fixed to 1 or 0. The shape is taken
+// over; the node's scale goes into it only when it is in the node's unscaled space
+// (ScenePhysicsShape.node_scale).
+int ScenePhysicsWorld_add(*ScenePhysicsWorld self, *Scene scene, int node, int type, float mass, ScenePhysicsShape shape) {
+    Scene_update(scene);
+    ScenePhysicsBody b;
+    b.node = node;
+    b.type = type;
+    b.mass = type == SCENE_BODY_DYNAMIC ? (mass > 0.0 ? mass : 1.0) : 0.0;
+    b.friction = 0.5;
+    b.restitution = 0.0;
+    b.use_gravity = true;
+    b.enabled = true;
+    b.alive = true;
+    b.tag = "";
+    _ph_scale_shape(scene, node, &shape);
     b.shape = shape;
     _ph_mass(&b);
     _ph_read_node(&b, scene);
@@ -483,21 +501,39 @@ int ScenePhysicsWorld_add(*ScenePhysicsWorld self, *Scene scene, int node, int t
     return &self.bodies.data[id];
 }
 
-// Removes a body from the simulation (its id is not reused).
+// Removes a body from the simulation (its id is not reused), and wakes what rested on it.
 void ScenePhysicsWorld_remove(*ScenePhysicsWorld self, int id) {
     *ScenePhysicsBody b = ScenePhysicsWorld_body(self, id);
-    if (b == null) return;
+    if (b == null || !b.alive) return;
+    _ph_wake_around(self, id);
     b.alive = false;
-    // a mesh rebuilt often (the world's) leaves no triangles behind
-    for (k in 0..b.shape.parts.size) {
-        *_PhTriangles t = b.shape.parts.data[k].tris;
-        if (t != null) {
-            t.corners.free();
-            free((*void)t);
-            b.shape.parts.data[k].tris = null;
-        }
+    _ph_free_shape(&b.shape);
+    b._forces.free();
+    b._forces = List<Vec3>{};
+    b._force_at.free();
+    b._force_at = List<Vec3>{};
+}
+
+// Gives a body another shape (taken over, scaled as ScenePhysicsWorld_add does), keeping its
+// id, its tag and its handler: for a shape rebuilt often, as the world's mesh, where a new
+// body each time would leave the ids of the old ones behind. Wakes the bodies around it.
+void ScenePhysicsWorld_set_shape(*ScenePhysicsWorld self, *Scene scene, int id, ScenePhysicsShape shape) {
+    *ScenePhysicsBody b = ScenePhysicsWorld_body(self, id);
+    if (b == null || !b.alive) {
+        _ph_free_shape(&shape);
+        return;
     }
-    List_clear(&b.shape.parts);
+    Scene_update(scene);
+    _ph_wake_around(self, id);
+    _ph_scale_shape(scene, b.node, &shape);
+    _ph_free_shape(&b.shape);
+    b.shape = shape;
+    Vec3 origin = b._pos - b._rot.rotate(b._com);
+    _ph_mass(b);
+    b._pos = origin + b._rot.rotate(b._com);
+    b.sleeping = false;
+    b._sleep_time = 0.0;
+    _ph_wake_around(self, id);
 }
 
 // Takes the node's current transform into the body (after moving a dynamic body's node by
@@ -506,6 +542,7 @@ void ScenePhysicsWorld_refresh(*ScenePhysicsWorld self, *Scene scene, int id) {
     *ScenePhysicsBody b = ScenePhysicsWorld_body(self, id);
     if (b == null) return;
     Scene_update(scene);
+    _ph_wake_around(self, id);
     _ph_read_node(b, scene);
     b.sleeping = false;
     b._sleep_time = 0.0;

@@ -11,6 +11,30 @@ float _ph_bound_radius(*ScenePhysicsBody b) {
     return r;
 }
 
+// Wakes the sleeping bodies near body id: it goes away, moved, or changed shape, and they may
+// have rested on it.
+void _ph_wake_around(*ScenePhysicsWorld self, int id) {
+    *ScenePhysicsBody b = &self.bodies.data[id];
+    float reach = _ph_bound_radius(b) + 0.05;
+    for (i in 0..self.bodies.size) {
+        *ScenePhysicsBody o = &self.bodies.data[i];
+        if (i == id || !o.alive || !o.sleeping) continue;
+        if ((o._pos - b._pos).length() > reach + _ph_bound_radius(o)) continue;
+        o.sleeping = false;
+        o._sleep_time = 0.0;
+    }
+}
+
+// Whether a body that follows its node moved since it last woke the bodies around it: a
+// millimeter, or a turn of about a tenth of a degree.
+bool _ph_shifted(*ScenePhysicsBody b) {
+    if ((b._pos - b._prev_pos).length() > 0.001) return true;
+    Quat p = b._prev_rot;
+    Quat q = b._rot;
+    float d = p.x * q.x + p.y * q.y + p.z * q.z + p.w * q.w;
+    return d < 0.9999995 && d > -0.9999995;
+}
+
 // --- the step ---
 
 Vec3 _ph_point_velocity(*ScenePhysicsBody b, Vec3 r) {
@@ -44,10 +68,20 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
     // that motion for their contacts
     for (i in 0..n) {
         *ScenePhysicsBody b = &self.bodies.data[i];
-        if (!b.alive || !b.enabled || b.type == SCENE_BODY_DYNAMIC) continue;
+        if (!b.alive) continue;
+        if (b._was_off == b.enabled) {
+            b._was_off = !b.enabled;
+            _ph_wake_around(self, i);
+        }
+        if (!b.enabled || b.type == SCENE_BODY_DYNAMIC) continue;
         Vec3 prev = b._pos;
         _ph_read_node(b, scene);
         b.linear_velocity = b.type == SCENE_BODY_KINEMATIC && h > 0.0 ? (b._pos - prev) / h : Vec3{0.0, 0.0, 0.0};
+        if (_ph_shifted(b)) {
+            _ph_wake_around(self, i);
+            b._prev_pos = b._pos;
+            b._prev_rot = b._rot;
+        }
     }
     // forces and preset velocities
     for (i in 0..n) {
@@ -71,12 +105,17 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
     }
     // contacts
     List_clear(&self._contacts);
+    // pairs of the bodies there are, not of every id ever given
+    List_clear(&self._live);
     for (i in 0..n) {
+        if (self.bodies.data[i].alive && self.bodies.data[i].enabled) List_push(&self._live, i);
+    }
+    for (x in 0..self._live.size) {
+        int i = self._live.data[x];
         *ScenePhysicsBody bi = &self.bodies.data[i];
-        if (!bi.alive || !bi.enabled) continue;
-        for (j in (i + 1)..n) {
+        for (y in (x + 1)..self._live.size) {
+            int j = self._live.data[y];
             *ScenePhysicsBody bj = &self.bodies.data[j];
-            if (!bj.alive || !bj.enabled) continue;
             if (!_ph_moves(bi) && !_ph_moves(bj)) continue;
             if (bi.sleeping && bj.sleeping) continue;
             if ((bi.sleeping || !_ph_moves(bi)) && (bj.sleeping || !_ph_moves(bj))) continue;
@@ -450,14 +489,7 @@ bool ScenePhysicsWorld_shape_test(*ScenePhysicsWorld self, Vec3 from, Vec3 to, S
 void ScenePhysicsWorld_free(*ScenePhysicsWorld self) {
     for (i in 0..self.bodies.size) {
         *ScenePhysicsBody b = &self.bodies.data[i];
-        for (k in 0..b.shape.parts.size) {
-            *_PhTriangles t = b.shape.parts.data[k].tris;
-            if (t != null) {
-                t.corners.free();
-                free((*void)t);
-            }
-        }
-        b.shape.parts.free();
+        _ph_free_shape(&b.shape);
         b._forces.free();
         b._force_at.free();
         b._last_keys.free();
@@ -467,4 +499,5 @@ void ScenePhysicsWorld_free(*ScenePhysicsWorld self) {
     }
     self.bodies.free();
     self._contacts.free();
+    self._live.free();
 }

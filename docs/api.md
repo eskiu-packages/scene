@@ -3232,7 +3232,17 @@ The body with id, for its properties.
 void ScenePhysicsWorld_remove(*ScenePhysicsWorld self, int id)
 ```
 
-Removes a body from the simulation (its id is not reused).
+Removes a body from the simulation (its id is not reused), and wakes what rested on it.
+
+### ScenePhysicsWorld_set_shape
+
+```eskiu
+void ScenePhysicsWorld_set_shape(*ScenePhysicsWorld self, *Scene scene, int id, ScenePhysicsShape shape)
+```
+
+Gives a body another shape (taken over, scaled as ScenePhysicsWorld_add does), keeping its
+id, its tag and its handler: for a shape rebuilt often, as the world's mesh, where a new
+body each time would leave the ids of the old ones behind. Wakes the bodies around it.
 
 ### ScenePhysicsWorld_refresh
 
