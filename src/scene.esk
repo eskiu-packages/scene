@@ -227,6 +227,8 @@ struct _SceneMatGpu {
     List<float> mod_values;
     List<int> mod_textures;
     int mod_shader;
+    // the program mod_values and mod_textures are for
+    int values_shader;
     bool mod_made;
     GpuBuffer mod_buffer;
     GpuBindGroup mod_group;
@@ -276,6 +278,7 @@ struct _SceneWorldGroup {
     *GpuIbl ibl;
     GpuBuffer frame;
     GpuBindGroup group;
+    WGPUTextureView irr;
 }
 
 struct _SceneLightRec {

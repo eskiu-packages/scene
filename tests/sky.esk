@@ -222,6 +222,21 @@ Result<int, string> run() {
     scene.render_to(&target)?;
     target.read(px)?;
     expect("360 turned a quarter left: the middle is at -X", pixel(px, 16, 16), Vec3{0.0, 1.0, 0.0}, 0.02);
+
+    // a sky texture released and made again, whose view often gets the address of the last
+    uint8[4] red = {255, 0, 0, 255};
+    uint8[4] green = {0, 255, 0, 255};
+    GpuTexture again = gpu.image_with(1, 1, &red[0], &lo)?;
+    for (k in 0..10) {
+        scene.set_sky_360(&again);
+        scene.render_to(&target)?;
+        target.read(px)?;
+        expect("the sky made again", pixel(px, 16, 16), k % 2 == 0 ? Vec3{1.0, 0.0, 0.0} : Vec3{0.0, 1.0, 0.0}, 0.02);
+        again.release();
+        again = gpu.image_with(1, 1, k % 2 == 0 ? &green[0] : &red[0], &lo)?;
+    }
+    scene.set_sky_360(null);
+    again.release();
     return Ok<int, string>(0);
 }
 

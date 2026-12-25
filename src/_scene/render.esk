@@ -121,7 +121,15 @@ Result<int, string> _scene_shadow_targets(*Scene self, int layers) {
 Result<int, string> _scene_world_group(*Scene self, *GpuIbl ibl) {
     *_SceneRenderer r = &self._r;
     for (i in 0..r.world_groups.size) {
-        if (r.world_groups.data[i].ibl == ibl) return Ok<int, string>(i);
+        *_SceneWorldGroup g = &r.world_groups.data[i];
+        if (g.ibl != ibl) continue;
+        // the same GpuIbl made again, or another at its address
+        if (ibl != null && _scene_hold(&g.irr, ibl.irradiance.view)) {
+            g.group.texture(4, &ibl.irradiance);
+            g.group.texture(5, &ibl.specular);
+            g.group.texture(6, &ibl.brdf);
+        }
+        return Ok<int, string>(i);
     }
     _SceneWorldGroup w;
     w.ibl = ibl;
@@ -132,6 +140,7 @@ Result<int, string> _scene_world_group(*Scene self, *GpuIbl ibl) {
     w.group.texture(2, &r.no_shadow);
     w.group.sampler(3, &r.shadow_samp);
     if (ibl != null) {
+        _scene_hold(&w.irr, ibl.irradiance.view);
         w.group.texture(4, &ibl.irradiance);
         w.group.texture(5, &ibl.specular);
         w.group.texture(6, &ibl.brdf);
@@ -148,12 +157,9 @@ Result<int, string> _scene_world_group(*Scene self, *GpuIbl ibl) {
 void _scene_bind_frame(*Scene self, bool shadows) {
     *_SceneRenderer r = &self._r;
     *GpuTexture st = shadows ? &r.shadow_maps : &r.no_shadow;
-    if (r.bound_shadow != st.view) {
-        r.frame_group.texture(2, st);
-        r.bound_shadow = st.view;
-    }
+    if (_scene_hold(&r.bound_shadow, st.view)) r.frame_group.texture(2, st);
     WGPUTextureView irr = self.ibl != null ? self.ibl.irradiance.view : r.black_cube.view;
-    if (r.bound_irr != irr) {
+    if (_scene_hold(&r.bound_irr, irr)) {
         if (self.ibl != null) {
             r.frame_group.texture(4, &self.ibl.irradiance);
             r.frame_group.texture(5, &self.ibl.specular);
@@ -163,7 +169,6 @@ void _scene_bind_frame(*Scene self, bool shadows) {
             r.frame_group.texture(5, &r.black_cube);
             r.frame_group.texture(6, &r.white);
         }
-        r.bound_irr = irr;
     }
 }
 

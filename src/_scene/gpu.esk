@@ -145,6 +145,45 @@ Result<*GpuPipeline, string> _scene_shadow_pipe(*Scene self, int sid) {
     return &sg.layout;
 }
 
+// Material id's uniform values and textures, sized for its program. Given another program, a
+// uniform of the same name and type keeps its value (ViroReact's materialUniforms are by name)
+// and the others start at zero.
+void _scene_material_values(*Scene self, int id) {
+    *_SceneMatGpu g = &self._r.mats.data[id];
+    int sid = self.materials.data[id].shader;
+    *SceneShader p = &self.shaders.data[sid];
+    if (g.values_shader != sid) {
+        List<float> values = g.mod_values;
+        List<int> textures = g.mod_textures;
+        g.mod_values = List<float>{};
+        g.mod_textures = List<int>{};
+        while (g.mod_values.size < p.uniform_bytes / 4) List_push(&g.mod_values, 0.0);
+        while (g.mod_textures.size < p.uniforms.size) List_push(&g.mod_textures, 0);
+        *SceneShader old = &self.shaders.data[g.values_shader];
+        for (k in 0..p.uniforms.size) {
+            for (q in 0..old.uniforms.size) {
+                if (strcmp((string)old.uniforms.data[q].name.data, (string)p.uniforms.data[k].name.data) != 0) continue;
+                string t = (string)p.uniforms.data[k].type.data;
+                if (strcmp((string)old.uniforms.data[q].type.data, t) != 0) continue;
+                int to = p.offsets.data[k];
+                int from = old.offsets.data[q];
+                if (to < 0) {
+                    if (from < 0 && q < textures.size) g.mod_textures.data[k] = textures.data[q];
+                    continue;
+                }
+                int n = strcmp(t, "mat4") == 0 ? 16 : strcmp(t, "mat3") == 0 ? 12 : strcmp(t, "vec4") == 0 ? 4 :
+                    strcmp(t, "vec3") == 0 ? 3 : strcmp(t, "vec2") == 0 ? 2 : 1;
+                for (i in 0..n) {
+                    if (from >= 0 && from / 4 + i < values.size) g.mod_values.data[to / 4 + i] = values.data[from / 4 + i];
+                }
+            }
+        }
+        values.free();
+        textures.free();
+        g.values_shader = sid;
+    }
+}
+
 // Material id's uniform block and textures for its shader program.
 Result<int, string> _scene_material_mods(*Scene self, int id) {
     *_SceneMatGpu g = &self._r.mats.data[id];
@@ -155,8 +194,7 @@ Result<int, string> _scene_material_mods(*Scene self, int id) {
         g.mod_buffer.release();
         g.mod_made = false;
     }
-    while (g.mod_values.size < p.uniform_bytes / 4) List_push(&g.mod_values, 0.0);
-    while (g.mod_textures.size < p.uniforms.size) List_push(&g.mod_textures, 0);
+    _scene_material_values(self, id);
     if (!g.mod_made) {
         g.mod_buffer = self.gpu.uniform(null, (uint64)p.uniform_bytes)?;
         *GpuBindLayout layout = _scene_shader_layout(self, sid);
@@ -238,7 +276,7 @@ bool Scene_set_uniform(*Scene self, int material, string name, *float values, in
     int off = p.offsets.data[k];
     if (off < 0) return false;
     *_SceneMatGpu g = &self._r.mats.data[material];
-    while (g.mod_values.size < p.uniform_bytes / 4) List_push(&g.mod_values, 0.0);
+    _scene_material_values(self, material);
     string t = (string)p.uniforms.data[k].type.data;
     if (strcmp(t, "mat3") == 0) {
         // three columns, each in 16 bytes
@@ -289,7 +327,7 @@ bool Scene_set_uniform_texture(*Scene self, int material, string name, int textu
     *SceneShader p = &self.shaders.data[self.materials.data[material].shader];
     if (p.offsets.data[k] >= 0) return false;
     *_SceneMatGpu g = &self._r.mats.data[material];
-    while (g.mod_textures.size < p.uniforms.size) List_push(&g.mod_textures, 0);
+    _scene_material_values(self, material);
     g.mod_textures.data[k] = texture;
     return true;
 }

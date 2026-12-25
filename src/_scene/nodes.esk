@@ -68,7 +68,7 @@ Result<int, string> _scene_renderer_make(*Scene s) {
     r.frame_group.buffer(0, &r.frame);
     r.frame_group.buffer(1, &r.lights);
     r.frame_group.texture(2, &r.no_shadow);
-    r.bound_shadow = r.no_shadow.view;
+    _scene_hold(&r.bound_shadow, r.no_shadow.view);
     r.frame_group.sampler(3, &r.shadow_samp);
     r.frame_group.texture(4, &r.black_cube);
     r.frame_group.texture(5, &r.black_cube);
@@ -202,7 +202,10 @@ void Scene_release(*Scene self) {
         _scene_sky_release(&r.sky);
         r.shadow_pipe.release();
         r.frame_group.release();
+        _scene_hold(&r.bound_shadow, null);
+        _scene_hold(&r.bound_irr, null);
         for (i in 0..r.world_groups.size) {
+            _scene_hold(&r.world_groups.data[i].irr, null);
             r.world_groups.data[i].group.release();
             r.world_groups.data[i].frame.release();
         }

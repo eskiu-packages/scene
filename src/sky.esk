@@ -107,6 +107,16 @@ struct _SceneSkyGpu {
     WGPUTextureView bound360;
 }
 
+// Takes `now` as the view a bind group has; true when it is another one. The view is held: a
+// texture released and made again often gets the same address, and looked unchanged.
+bool _scene_hold(*WGPUTextureView held, WGPUTextureView now) {
+    if (*held == now) return false;
+    if (now != null) wgpuTextureViewAddRef(now);
+    if (*held != null) wgpuTextureViewRelease(*held);
+    *held = now;
+    return true;
+}
+
 Result<GpuPipeline, string> _scene_sky_pipe(*Gpu gpu, *GpuBindLayout layout, string body, bool masked, uint32 samples) {
     String src;
     defer src.free();
@@ -164,24 +174,20 @@ void _scene_sky_draw(*_SceneSkyGpu self, *GpuPass pass, *GpuTexture tex, bool pa
     u[33] = flip ? 1.0 : 0.0;
     self.uniforms.write(0, &u, 144);
     if (pano) {
-        if (self.bound360 != tex.view) {
-            self.group360.texture(1, tex);
-            self.bound360 = tex.view;
-        }
+        if (_scene_hold(&self.bound360, tex.view)) self.group360.texture(1, tex);
         pass.set_group(0, &self.group360);
         pass.draw(masked ? &self.pipe360_masked : &self.pipe360, null, 3, 1);
         return;
     }
-    if (self.bound != tex.view) {
-        self.group.texture(1, tex);
-        self.bound = tex.view;
-    }
+    if (_scene_hold(&self.bound, tex.view)) self.group.texture(1, tex);
     pass.set_group(0, &self.group);
     pass.draw(masked ? &self.pipe_masked : &self.pipe, null, 3, 1);
 }
 
 void _scene_sky_release(*_SceneSkyGpu self) {
     if (!self.made) return;
+    _scene_hold(&self.bound, null);
+    _scene_hold(&self.bound360, null);
     self.group.release();
     self.uniforms.release();
     self.samp.release();
