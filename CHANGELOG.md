@@ -6,6 +6,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [0.3.1] - 2026-12-23
 
+### Changed
+
+- Needs gpu 0.8.1.
+
 ### Added
 
 - `SCENE_DRAG_REPORT_ONLY`: a drag that moves nothing and reports where a fixed-distance drag would take the node, in 2 mm steps; once it turns 0.02 radians about the pointer its release is not a click (ViroReact 3.5's `dragType="ReportOnly"`).
