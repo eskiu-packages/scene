@@ -461,7 +461,7 @@ Result<*GpuPipeline, string> _scene_pipeline(*Scene self, int key) {
     int sid = scene_key_shader(key);
     *SceneShader prog = sid > 0 && sid < self.shaders.size ? &self.shaders.data[sid] : null;
     scene_material_shader_with(key, prog, &src);
-    GpuVertexLayout layout = GpuVertexLayout{stride: (uint64)SCENE_VERTEX_FLOATS * 4};
+    GpuVertexLayout layout = GpuVertexLayout{stride: SCENE_VERTEX_BYTES};
     defer layout.release();
     _scene_vertex_layout(&layout);
     *GpuBindLayout[4] groups = {&r.frame_layout, &r.draw_layout, &r.mat_layout, &r.mat_layout};

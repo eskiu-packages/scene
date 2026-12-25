@@ -655,7 +655,7 @@ Result<int, string> SceneIdWriter_write(*SceneIdWriter self, *Scene scene, *GpuT
     if (!self.made) {
         self.value_layout = scene.gpu.bind_layout();
         self.value_layout.uniform(0, WGPUShaderStage_Fragment);
-        GpuVertexLayout layout = GpuVertexLayout{stride: (uint64)SCENE_VERTEX_FLOATS * 4};
+        GpuVertexLayout layout = GpuVertexLayout{stride: SCENE_VERTEX_BYTES};
         defer layout.release();
         _scene_vertex_layout(&layout);
         *GpuBindLayout[3] groups = {&r.shadow_layout, &r.draw_layout, &self.value_layout};

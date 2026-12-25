@@ -1,16 +1,5 @@
 // _scene/nodes.esk: the renderer's setup, nodes, transforms, geometry and morph weights (part of scene.esk, which imports it in order after the ones before it)
 
-void _scene_vertex_layout(*GpuVertexLayout l) {
-    l.add(WGPUVertexFormat_Float32x3, 0);
-    l.add(WGPUVertexFormat_Float32x3, 12);
-    l.add(WGPUVertexFormat_Float32x2, 24);
-    l.add(WGPUVertexFormat_Float32x4, 32);
-    l.add(WGPUVertexFormat_Float32x4, 48);
-    l.add(WGPUVertexFormat_Float32x2, 64);
-    l.add(WGPUVertexFormat_Float32x4, 72);
-    l.add(WGPUVertexFormat_Float32x4, 88);
-}
-
 int _scene_new_node(*Scene self, int parent, string name) {
     SceneNode n;
     if (name != null) String_from(&n.name, name);
@@ -86,7 +75,7 @@ Result<int, string> _scene_renderer_make(*Scene s) {
     r.frame_group.texture(6, &r.white);
     r.frame_group.sampler(7, &r.ibl_samp);
 
-    GpuVertexLayout layout = GpuVertexLayout{stride: (uint64)SCENE_VERTEX_FLOATS * 4};
+    GpuVertexLayout layout = GpuVertexLayout{stride: SCENE_VERTEX_BYTES};
     defer layout.release();
     _scene_vertex_layout(&layout);
     *GpuBindLayout[2] sg = {&r.shadow_layout, &r.draw_layout};
@@ -613,7 +602,7 @@ void _scene_mesh_copy(*SceneMesh m, *SceneGeometry g) {
 Result<int, string> Scene_add_geometry(*Scene self, *SceneGeometry geometry) {
     if (geometry.vertex_count == 0 || geometry.index_count < 3) return Err<int, string>("scene: empty geometry");
     SceneMesh m;
-    m.vertices = self.gpu.vertices(geometry.vertices, (uint64)geometry.vertex_count * SCENE_VERTEX_FLOATS * 4)?;
+    m.vertices = _scene_vertex_buffer(&self.gpu, geometry)?;
     Result<GpuBuffer, string> ib = self.gpu.indices(geometry.indices, (uint64)geometry.index_count);
     if (!ib.ok) {
         m.vertices.release();
@@ -637,11 +626,14 @@ bool Scene_set_geometry(*Scene self, int mesh, *SceneGeometry geometry) {
     if (mesh <= 0 || mesh >= self.meshes.size) return false;
     if (geometry.vertex_count == 0 || geometry.index_count < 3) return false;
     *SceneMesh old = &self.meshes.data[mesh];
-    uint64 vbytes = (uint64)geometry.vertex_count * SCENE_VERTEX_FLOATS * 4;
+    uint64 vbytes = (uint64)geometry.vertex_count * SCENE_VERTEX_BYTES;
     uint64 ibytes = (uint64)geometry.index_count * 4;
     if (old.targets == 0 && old.vertices.handle != null && vbytes <= old.vertices.size && ibytes <= old.indices.size) {
         // it fits: write in place (a mesh rebuilt every frame, like particles)
-        old.vertices.write(0, geometry.vertices, vbytes);
+        Result<*uint8, string> bytes = _scene_pack(geometry);
+        if (!bytes.ok) return false;
+        old.vertices.write(0, bytes.value, vbytes);
+        free((*void)bytes.value);
         old.indices.write(0, geometry.indices, ibytes);
         old.index_count = geometry.index_count;
         old.vertex_count = geometry.vertex_count;
@@ -650,7 +642,7 @@ bool Scene_set_geometry(*Scene self, int mesh, *SceneGeometry geometry) {
         if (self.keep_mesh_copies) _scene_mesh_copy(old, geometry);
         return true;
     }
-    Result<GpuBuffer, string> vb = self.gpu.vertices(geometry.vertices, (uint64)geometry.vertex_count * SCENE_VERTEX_FLOATS * 4);
+    Result<GpuBuffer, string> vb = _scene_vertex_buffer(&self.gpu, geometry);
     if (!vb.ok) return false;
     Result<GpuBuffer, string> ib = self.gpu.indices(geometry.indices, (uint64)geometry.index_count);
     if (!ib.ok) {

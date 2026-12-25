@@ -1252,6 +1252,16 @@ const int SCENE_VERTEX_FLOATS = 26;
 Floats per vertex: position 0-2, normal 3-5, uv 6-7, tangent 8-11, color 12-15,
 second uv 16-17, joints 18-21, weights 22-25.
 
+### SCENE_VERTEX_BYTES
+
+```eskiu
+const uint64 SCENE_VERTEX_BYTES = 68;
+```
+
+Bytes per vertex in a mesh's GPU buffer, the stride of a pipeline that draws one. Position and
+both uvs stay 32-bit floats; the normal, tangent, color and joints are half floats and the
+weights 16-bit fractions of 0 to 1. Shaders read them all as f32.
+
 ### SceneGeometry
 
 ```eskiu

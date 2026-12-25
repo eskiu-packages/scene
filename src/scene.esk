@@ -448,6 +448,7 @@ struct Scene {
     SceneProfiler profiler;
 }
 
+import "_scene/vertex.esk";
 import "_scene/nodes.esk";
 import "_scene/assets.esk";
 import "_scene/gpu.esk";

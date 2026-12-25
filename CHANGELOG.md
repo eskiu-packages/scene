@@ -4,6 +4,13 @@ All notable changes to this package are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- A mesh takes 68 bytes a vertex on the GPU instead of 104: normals, tangents, colors and joints are half floats and weights 16-bit fractions; positions and texture coordinates stay 32-bit. `SceneGeometry` and `SCENE_VERTEX_FLOATS` are unchanged, and shaders still read `f32`. A pipeline of your own that draws a scene's meshes takes `SCENE_VERTEX_BYTES` as its stride, not `SCENE_VERTEX_FLOATS * 4`.
+- Colors past 65504 and weights outside 0 to 1 are clamped, and a mesh with a joint index past 2048 is refused.
+
 ## [0.3.1] - 2026-12-23
 
 ### Changed

@@ -1,0 +1,75 @@
+// A mesh's vertices as they go to the GPU (SCENE_VERTEX_BYTES): the half floats and 16-bit
+// weights hold what the CPU copy had, at the offsets of the vertex layout, and a value out of
+// range is clamped or refused.
+import <io>;
+import <mem>;
+import <gpu>;
+import <gpu/math>;
+import <scene>;
+
+int fails = 0;
+
+void check(string what, bool ok) {
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        fails++;
+    }
+}
+
+float half(uint16 h) {
+    int e = ((int)h >> 10) & 31;
+    int m = (int)h & 1023;
+    double v = e == 0 ? (double)m / 1024.0 / 16384.0 : (1.0 + (double)m / 1024.0) * pow(2.0, (double)(e - 15));
+    return (float)((h & 0x8000) != 0 ? -v : v);
+}
+
+void halves() {
+    check("0", _scene_half(0.0) == 0);
+    check("-0", _scene_half(-0.0) == 0x8000);
+    check("1", _scene_half(1.0) == 0x3C00);
+    check("-1", _scene_half(-1.0) == 0xBC00);
+    check("the largest half", _scene_half(65504.0) == 0x7BFF);
+    check("past the range", _scene_half(65535.0) == 0x7BFF && _scene_half(1.0e30) == 0x7BFF);
+    check("past the range, negative", _scene_half(-1.0e30) == 0xFBFF);
+    check("the smallest half", _scene_half(5.9604645e-8) == 1);
+    check("too small", _scene_half(1.0e-12) == 0);
+    check("halfway to even", _scene_half(2049.0) == _scene_half(2048.0));
+    for (i in 0..2049) {
+        if (half(_scene_half((float)i)) != (float)i) check("joint indices are exact", false);
+    }
+    check("weights", _scene_unorm(0.0) == 0 && _scene_unorm(1.0) == 65535 && _scene_unorm(0.5) == 32768);
+    check("weights are clamped", _scene_unorm(-1.0) == 0 && _scene_unorm(2.0) == 65535);
+}
+
+Result<int, string> pack() {
+    SceneGeometry g = scene_geometry(4, 6);
+    defer g.free();
+    for (i in 0..4 * SCENE_VERTEX_FLOATS) g.vertices[i] = (float)i * 0.125;
+    for (i in 0..4) {
+        for (k in 0..4) g.vertices[i * SCENE_VERTEX_FLOATS + 22 + k] = 0.25 * (float)k;
+    }
+    *uint8 out = _scene_pack(&g)?;
+    defer free((*void)out);
+    // the CPU float each of the vertex's 32-bit and 16-bit values comes from
+    int[7] wide = {0, 1, 2, 6, 7, 16, 17};
+    int[16] narrow = {3, 4, 5, -1, 8, 9, 10, 11, 12, 13, 14, 15, 18, 19, 20, 21};
+    for (i in 0..4) {
+        *float v = g.vertices + i * SCENE_VERTEX_FLOATS;
+        *float f = (*float)(out + i * 68);
+        *uint16 h = (*uint16)(f + 7);
+        for (k in 0..7) check("32-bit values", f[k] == v[wide[k]]);
+        for (k in 0..16) check("half floats", half(h[k]) == (narrow[k] < 0 ? 0.0 : v[narrow[k]]));
+        for (k in 0..4) check("weights", fabs((double)h[16 + k] / 65535.0 - (double)v[22 + k]) < 0.00001);
+    }
+    g.vertices[18] = 2049.0;
+    check("a joint index past the exact range is refused", !_scene_pack(&g).ok);
+    return Ok<int, string>(0);
+}
+
+int main() {
+    halves();
+    Result<int, string> r = pack();
+    if (!r.ok) check(r.error, false);
+    if (fails == 0) printf("ok\n");
+    return fails;
+}

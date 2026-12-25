@@ -107,7 +107,7 @@ Result<*GpuPipeline, string> _scene_shadow_pipe(*Scene self, int sid) {
     String src;
     defer src.free();
     scene_shadow_shader_with(&self.shaders.data[sid], &src);
-    GpuVertexLayout layout = GpuVertexLayout{stride: (uint64)SCENE_VERTEX_FLOATS * 4};
+    GpuVertexLayout layout = GpuVertexLayout{stride: SCENE_VERTEX_BYTES};
     defer layout.release();
     _scene_vertex_layout(&layout);
     *GpuBindLayout[4] sg = {&r.shadow_layout, &r.draw_layout, &r.mat_layout, _scene_shader_layout(self, sid)};

@@ -1,0 +1,70 @@
+// _scene/vertex.esk: a mesh's vertices as the GPU holds them, 68 bytes instead of the CPU copy's 104 (part of scene.esk, which imports it in order)
+
+// The largest joint index a vertex can hold: past it a half float skips odd numbers.
+const int _SCENE_MAX_JOINT = 2048;
+
+// The attributes of SCENE_VERTEX_BYTES, by shader location: position, normal, uv, tangent,
+// color, uv1, joints, weights. The shaders read them all as f32.
+void _scene_vertex_layout(*GpuVertexLayout l) {
+    l.add(WGPUVertexFormat_Float32x3, 0);
+    l.add(WGPUVertexFormat_Float16x4, 28);
+    l.add(WGPUVertexFormat_Float32x2, 12);
+    l.add(WGPUVertexFormat_Float16x4, 36);
+    l.add(WGPUVertexFormat_Float16x4, 44);
+    l.add(WGPUVertexFormat_Float32x2, 20);
+    l.add(WGPUVertexFormat_Float16x4, 52);
+    l.add(WGPUVertexFormat_Unorm16x4, 60);
+}
+
+// f as a half float, a value past the half range its largest finite one.
+uint16 _scene_half(float f) {
+    if (f > 65504.0) return 0x7BFF;
+    if (f < -65504.0) return 0xFBFF;
+    return image_f16(f);
+}
+
+// f in 0..1 as 16 bits, a value outside clamped (NaN is 0).
+uint16 _scene_unorm(float f) {
+    if (!(f > 0.0)) return 0;
+    if (f >= 1.0) return 65535;
+    return (uint16)(f * 65535.0 + 0.5);
+}
+
+// geometry's vertices as the GPU reads them, vertex_count * SCENE_VERTEX_BYTES bytes; the
+// caller frees them.
+Result<*uint8, string> _scene_pack(*SceneGeometry geometry) {
+    int64 n = (int64)geometry.vertex_count;
+    *uint8 out = (*uint8)malloc((size_t)(n * (int64)SCENE_VERTEX_BYTES));
+    if (out == null) return Err<*uint8, string>("scene: out of memory for a mesh");
+    for (i in 0..n) {
+        *float v = geometry.vertices + i * SCENE_VERTEX_FLOATS;
+        *float f = (*float)(out + i * (int64)SCENE_VERTEX_BYTES);
+        f[0] = v[0];
+        f[1] = v[1];
+        f[2] = v[2];
+        f[3] = v[6];
+        f[4] = v[7];
+        f[5] = v[16];
+        f[6] = v[17];
+        *uint16 h = (*uint16)(f + 7);
+        for (k in 0..3) h[k] = _scene_half(v[3 + k]);
+        h[3] = 0;
+        for (k in 0..8) h[4 + k] = _scene_half(v[8 + k]);
+        for (k in 0..4) {
+            if (v[18 + k] > (float)_SCENE_MAX_JOINT) {
+                free((*void)out);
+                return Err<*uint8, string>("scene: a mesh with more than 2049 joints");
+            }
+            h[12 + k] = _scene_half(v[18 + k]);
+            h[16 + k] = _scene_unorm(v[22 + k]);
+        }
+    }
+    return Ok<*uint8, string>(out);
+}
+
+// Uploads geometry's vertices to a new buffer.
+Result<GpuBuffer, string> _scene_vertex_buffer(*Gpu gpu, *SceneGeometry geometry) {
+    *uint8 bytes = _scene_pack(geometry)?;
+    defer free((*void)bytes);
+    return gpu.vertices(bytes, (uint64)geometry.vertex_count * SCENE_VERTEX_BYTES);
+}

@@ -80,7 +80,8 @@ camera set, the scene renders from the origin down -Z with a perspective of 1 ra
 A `SceneGeometry` is a mesh on the CPU: an interleaved vertex array (position, normal,
 texture coordinate, tangent, color: `SCENE_VERTEX_FLOATS` floats per vertex) and uint32
 indices, counterclockwise front faces. `Scene_add_geometry` uploads it and returns the
-mesh id; the geometry can be freed afterwards.
+mesh id; the geometry can be freed afterwards. On the GPU a vertex takes `SCENE_VERTEX_BYTES`
+(68): all but the position and texture coordinates are stored in 16 bits.
 
 | Shape | Size | Layout |
 |---|---|---|

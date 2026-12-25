@@ -62,7 +62,7 @@ Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world)
         r.bloom_h = r.h;
     }
     if (!r.bloom_made) {
-        GpuVertexLayout layout = GpuVertexLayout{stride: (uint64)SCENE_VERTEX_FLOATS * 4};
+        GpuVertexLayout layout = GpuVertexLayout{stride: SCENE_VERTEX_BYTES};
         defer layout.release();
         _scene_vertex_layout(&layout);
         *GpuBindLayout[2] groups = {&r.shadow_layout, &r.draw_layout};

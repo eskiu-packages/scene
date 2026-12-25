@@ -23,6 +23,11 @@ import <gpu/gltf>;
 // second uv 16-17, joints 18-21, weights 22-25.
 const int SCENE_VERTEX_FLOATS = 26;
 
+// Bytes per vertex in a mesh's GPU buffer, the stride of a pipeline that draws one. Position and
+// both uvs stay 32-bit floats; the normal, tangent, color and joints are half floats and the
+// weights 16-bit fractions of 0 to 1. Shaders read them all as f32.
+const uint64 SCENE_VERTEX_BYTES = 68;
+
 // A mesh on the CPU: vertex_count vertices of SCENE_VERTEX_FLOATS floats each, and
 // index_count indices (three per triangle). min and max bound the positions. Free it
 // with free().
