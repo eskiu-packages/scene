@@ -1,4 +1,4 @@
 # eskiu.lock: written by eskiuc (eskiuc fetch updates it); do not edit.
-font	git	https://github.com/eskiu-packages/font	v0.1.1	a680ef2f6123fbcc03f3b73cd56e16a1e56446fc
-gpu	git	https://github.com/eskiu-packages/gpu	v0.8.1	ec20cb88640f1e03cf7ff693ae9fa192bac16de7
+font	git	https://github.com/eskiu-packages/font	v0.1.2	1229072eead120dfa3195d5a3e0de51d75d86529
+gpu	git	https://github.com/eskiu-packages/gpu	v0.8.2	75216a929d3f2ae819932fd629a5163e33fc236b
 scene	root	.
