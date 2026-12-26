@@ -6,6 +6,18 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ScenePhysicsWorld_set_inertia` sets a body's own diagonal inertia.
+- `SCENE_DRAG_PLACED` with `SceneInput_place_with`: a drag whose place the app decides, such as a surface an AR session found.
+- `SceneInput_hover` with `own_hover`: a hover along its own ray, apart from the pointer's.
+- `SceneInput.viro_presses`: a press released on the node it dragged is clicked, and a cancelled one sends its click up, as in ViroReact.
+
+### Changed
+
+- A `SCENE_DRAG_FIXED_TO_PLANE` drag past its maximum distance slides along it instead of stopping.
+- Once a pinch or a rotation passes its threshold every change is reported.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed

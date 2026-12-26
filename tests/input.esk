@@ -250,6 +250,51 @@ void events(*Scene scene, int box_mesh) {
     input.set_drag(model, SCENE_DRAG_FIXED_DISTANCE, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 0.0, 0.0}, 0.0);
     List_clear(&got);
 
+    // past the plane's max distance the node slides along it
+    input.off(model);
+    input.on(model, SCENE_ON_DRAG, void(*SceneEvent e) {
+        record(e);
+    });
+    input.set_drag(model, SCENE_DRAG_FIXED_TO_PLANE, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0}, 6.0);
+    scene.node(cam).position = Vec3{0.0, 3.0, 5.0};
+    scene.look_at(cam, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 1.0, 0.0});
+    input.touch(scene, touch(1, GPU_TOUCH_DOWN, 200.0, 200.0, 3.8), W, H);
+    Vec3 grabbed = input.drag_hit;
+    input.touch(scene, touch(1, GPU_TOUCH_MOVE, 200.0, 0.0, 3.9), W, H);
+    Vec3 slid = scene.node(model).position + grabbed - Vec3{0.0, 3.0, 5.0};
+    check("a plane drag slides along its limit", near(slid.length(), 6.0, 1e-3) && near(scene.node(model).position.y, 0.0, 1e-3));
+    input.touch(scene, touch(1, GPU_TOUCH_UP, 200.0, 0.0, 3.95), W, H);
+    scene.node(cam).position = Vec3{0.0, 0.0, 5.0};
+    scene.node(cam).rotation = quat_identity();
+    scene.node(model).position = Vec3{0.0, 0.0, 0.0};
+    List_clear(&got);
+
+    // a drag the caller places, and ViroReact's presses
+    input.off(model);
+    input.on(model, SCENE_ON_CLICK | SCENE_ON_DRAG, void(*SceneEvent e) {
+        record(e);
+    });
+    input.set_drag(model, SCENE_DRAG_PLACED, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 0.0, 0.0}, 0.0);
+    input.place_with(bool(SceneRay ray, Vec3 at, float dist, bool last, *Vec3 to) {
+        *to = Vec3{last ? 0.2 : 0.1, 0.0, 0.0};
+        return true;
+    });
+    input.viro_presses = true;
+    input.touch(scene, touch(1, GPU_TOUCH_DOWN, 200.0, 200.0, 3.96), W, H);
+    input.touch(scene, touch(1, GPU_TOUCH_MOVE, 205.0, 200.0, 3.97), W, H);
+    check("a placed drag goes where it is put", near(scene.node(model).position.x, 0.1, 1e-5));
+    input.touch(scene, touch(1, GPU_TOUCH_UP, 205.0, 200.0, 3.98), W, H);
+    check("and ends in its last place", near(scene.node(model).position.x, 0.2, 1e-5));
+    check("viro presses: a drag released on its node is a click", count_kind(SCENE_EVENT_CLICK, SCENE_CLICKED) == 1);
+    List_clear(&got);
+    input.touch(scene, touch(1, GPU_TOUCH_DOWN, 205.0, 200.0, 3.985), W, H);
+    input.touch(scene, touch(1, GPU_TOUCH_CANCEL, 205.0, 200.0, 3.99), W, H);
+    check("viro presses: a cancel sends the up alone", count_kind(SCENE_EVENT_CLICK, SCENE_CLICK_UP) == 1 && count_kind(SCENE_EVENT_CLICK, SCENE_CLICKED) == 0);
+    input.viro_presses = false;
+    input.set_drag(model, SCENE_DRAG_FIXED_DISTANCE, Vec3{0.0, 0.0, 0.0}, Vec3{0.0, 0.0, 0.0}, 0.0);
+    scene.node(model).position = Vec3{0.0, 0.0, 0.0};
+    List_clear(&got);
+
     // pinch and rotate with two fingers
     input.off(model);
     input.on(model, SCENE_ON_PINCH | SCENE_ON_ROTATE | SCENE_ON_CLICK, void(*SceneEvent e) {
