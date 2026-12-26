@@ -6,6 +6,8 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-26
+
 ### Added
 
 - `ScenePhysicsWorld_set_inertia` sets a body's own diagonal inertia.
@@ -32,7 +34,7 @@ All notable changes to this package are documented here. The format follows
 - Each texture of a glTF material uses its own sampler, minification filter included, instead of the base color texture's.
 - `SCENE_PBR_VIRO` follows virocore more closely: roughness is at least 0.06, the constant ambient adds to an environment, and a material with a shader modifier keeps the model instead of falling back to `SCENE_PBR`.
 
-## [0.4.0] - 2026-12-25
+## [0.4.0]
 
 ### Changed
 
