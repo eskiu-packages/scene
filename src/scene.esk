@@ -112,10 +112,11 @@ const int SCENE_BILLBOARD_Z = 4;
 // translation * rotation * scale); world is its world matrix after the last
 // Scene_update or render. A node that is not visible hides its whole subtree. mesh,
 // material and camera are ids (0, 0 and -1 when it has none); casts_shadows and
-// receives_shadows choose its part in shadows, and light_mask the lights that reach it
-// (SceneLight.influence). opacity (1) fades the node and its subtree: it multiplies down
+// receives_shadows choose its part in shadows, light_mask the lights that reach it and
+// shadow_mask (every bit by default) the ones it casts a shadow from (each against
+// SceneLight.influence). opacity (1) fades the node and its subtree: it multiplies down
 // the tree, a node below 1 is drawn blended (after the opaque surfaces, sorted back to
-// front, casting no shadow), and one at 0 is not drawn. rendering_order (0) draws the node
+// front, casting no shadow unless SceneMaterial.blend_as_solid), and one at 0 is not drawn. rendering_order (0) draws the node
 // before (lower) or after (higher) others whatever its distance, ahead of every other
 // ordering; with a material that skips the depth test it puts a panel on top. billboard
 // (SCENE_BILLBOARD_*) turns the node to face the camera. portal makes the node's subtree a
@@ -146,6 +147,7 @@ struct SceneNode {
     bool casts_shadows;
     bool receives_shadows;
     uint32 light_mask;
+    uint32 shadow_mask;
     float opacity;
     int rendering_order;
     int billboard;
@@ -187,6 +189,9 @@ struct SceneMesh {
     // is set, for hit tests against the triangles (SceneNode.precise_hits)
     List<float> cpu_positions;
     List<uint32> cpu_indices;
+    // a body shape fitted to the mesh is a sphere of half its longest side instead of a box
+    // (scene_physics_auto, scene_physics_auto_compound), as ViroReact's for a ViroSphere
+    bool fits_sphere;
 }
 
 // A glTF model added with Scene_add_gltf: root is the node holding it; nodes maps each glTF
@@ -223,7 +228,7 @@ struct _SceneMatGpu {
     GpuBuffer uniforms;
     GpuBindGroup group;
     int[6] bound;
-    int sampler;
+    int[6] samplers;
     List<float> mod_values;
     List<int> mod_textures;
     int mod_shader;
@@ -256,6 +261,8 @@ struct _SceneDraw {
     int material;
     int key;
     bool blend;
+    // casts shadows and hides bloom: opaque, or SceneMaterial.blend_as_solid
+    bool solid;
     float depth;
     Vec3 center;
     float radius;
@@ -358,6 +365,7 @@ struct _SceneRenderer {
     // over post.bloom_threshold from the bloom source (one value buffer per draw)
     GpuBindLayout bloom_sub_layout;
     GpuPipeline bloom_sub;
+    GpuPipeline bloom_mark;
     List<GpuBuffer> bloom_sub_bufs;
     List<GpuBindGroup> bloom_sub_groups;
     // multisampling: the sample count the pipelines were made with, the multisampled targets
@@ -426,6 +434,14 @@ struct Scene {
     *GpuTexture skybox;
     float sky_intensity;
     bool sky_flip;
+    // the sky is shown as it is, not tone mapped (portals' skies too), as ViroReact's
+    bool sky_as_is;
+    // physically based materials are lit as Blinn ones and take nothing from the environment
+    // (ViroReact's pbrEnabled off)
+    bool no_pbr;
+    // opaque surfaces with no depth test are drawn far to near, the nearest on top, as
+    // ViroReact draws them (they go near to far otherwise)
+    bool opaque_far_first;
     GpuTexture sky_faces;
     bool sky_pano;
     Quat sky_rotation;
@@ -446,6 +462,9 @@ struct Scene {
     Mat4 semantic_transform;
     // keep each mesh's positions and indices on the CPU too (for SceneNode.precise_hits)
     bool keep_mesh_copies;
+    // what a lighting modifier reads as _light.intensity is the light's times this (1; 1000
+    // for lights set from lumens, as ViroReact's modifiers expect)
+    float modifier_light_unit;
     _SceneRenderer _r;
     // frame timings and their history, when Scene_profile turned them on (<scene/stats>)
     SceneProfiler profiler;

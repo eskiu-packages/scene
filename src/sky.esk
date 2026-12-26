@@ -71,7 +71,7 @@ string _scene_sky_cube_wgsl =
     "@fragment fn fs(v: V) -> @location(0) vec4<f32> {\n"
     "    var d = sky_dir(v);\n"
     "    if (sky.params.y > 0.5) { d.z = -d.z; }\n"
-    "    return vec4<f32>(textureSample(cube, samp, d).rgb * sky.params.x, 1.0);\n"
+    "    return vec4<f32>(textureSample(cube, samp, d).rgb * sky.params.x, 1.0 + sky.params.z);\n"
     "}\n";
 
 // An equirectangular image: longitude across, latitude down, its center straight ahead
@@ -87,7 +87,7 @@ string _scene_sky_360_wgsl =
     "    let wrap = fwidth(u2) < fwidth(uv.x);\n"
     "    let gx = vec2<f32>(select(dpdx(uv.x), dpdx(u2), wrap), dpdx(uv.y));\n"
     "    let gy = vec2<f32>(select(dpdy(uv.x), dpdy(u2), wrap), dpdy(uv.y));\n"
-    "    return vec4<f32>(textureSampleGrad(pano, samp, uv, gx, gy).rgb * sky.params.x, 1.0);\n"
+    "    return vec4<f32>(textureSampleGrad(pano, samp, uv, gx, gy).rgb * sky.params.x, 1.0 + sky.params.z);\n"
     "}\n";
 
 struct _SceneSkyGpu {
@@ -164,7 +164,7 @@ Result<int, string> _scene_sky_make(*_SceneSkyGpu self, *Gpu gpu) {
 // Draws the sky: tex is a cube map, or an equirectangular 2D image when pano. rotation
 // turns the sky in the world.
 void _scene_sky_draw(*_SceneSkyGpu self, *GpuPass pass, *GpuTexture tex, bool pano, Mat4 view_proj, Quat rotation,
-                     float intensity, bool flip, bool masked) {
+                     float intensity, bool flip, bool masked, bool as_is) {
     float[36] u;
     Mat4 inv = view_proj.inverse();
     Mat4 rot = mat4_trs(Vec3{0.0, 0.0, 0.0}, rotation.conjugate(), Vec3{1.0, 1.0, 1.0});
@@ -172,6 +172,8 @@ void _scene_sky_draw(*_SceneSkyGpu self, *GpuPass pass, *GpuTexture tex, bool pa
     for (i in 0..16) u[16 + i] = rot.m[i];
     u[32] = intensity;
     u[33] = flip ? 1.0 : 0.0;
+    // an alpha of 2: the final pass leaves these pixels out of the tone mapping
+    u[34] = as_is ? 1.0 : 0.0;
     self.uniforms.write(0, &u, 144);
     if (pano) {
         if (_scene_hold(&self.bound360, tex.view)) self.group360.texture(1, tex);

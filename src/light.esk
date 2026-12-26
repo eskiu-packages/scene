@@ -29,7 +29,7 @@ const int SCENE_MAX_LIGHTS = 64;
 const int SCENE_LIGHTS_PER_DRAW = 8;
 
 // The most shadow-casting lights at once (one layer each of the shadow map array).
-const int SCENE_MAX_SHADOWS = 4;
+const int SCENE_MAX_SHADOWS = 8;
 
 // A light:
 // - type: one of SCENE_LIGHT_*; enabled turns it on.
@@ -50,7 +50,11 @@ const int SCENE_MAX_SHADOWS = 4;
 //   shadow_center, in world space); 0 fits the visible nodes. A spot light's shadow is a
 //   perspective view down its direction as wide as its outer cone, from shadow_near (0.1)
 //   to shadow_far (20), ViroReact's shadowNearZ and shadowFarZ; shadow_bias is then in
-//   that view's (nonlinear) depth.
+//   that view's (nonlinear) depth. shadow_from_light places a directional light's box as
+//   ViroReact does: it looks from the light's position along its direction, shadow_radius
+//   (10 when 0) to each side, from shadow_near to shadow_far. shadow_bias_range takes
+//   shadow_bias as ViroReact's shadowBias: a share of the depth from shadow_near to
+//   shadow_far, whatever box is used (for a spot light, before the perspective division).
 struct SceneLight {
     int type;
     bool enabled;
@@ -73,6 +77,8 @@ struct SceneLight {
     Vec3 shadow_center;
     float shadow_near;
     float shadow_far;
+    bool shadow_from_light;
+    bool shadow_bias_range;
 }
 
 SceneLight _scene_light(int type, Vec3 color, float intensity) {

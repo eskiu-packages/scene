@@ -145,6 +145,14 @@ Result<int, string> run() {
     scene.node(portal).portal_sky_rotation = quat_identity();
     scene.node(inside).visible = true;
 
+    // a window that writes depth as a solid surface still shows the portal's world
+    *SceneMaterial wm = scene.material(scene.node(window).material);
+    wm.blend_as_solid = true;
+    scene.render_to(&target)?;
+    target.read(px)?;
+    expect("blend_as_solid: through the window", pixel(px, 16, 16), red);
+    wm.blend_as_solid = false;
+
     // walk through: the camera moves past the window into the portal's world
     scene.node(inside_back).visible = true;
     scene.node(cam).position = Vec3{0.0, 0.0, -2.0};

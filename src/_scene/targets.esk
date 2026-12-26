@@ -38,6 +38,7 @@ Result<int, string> _scene_msaa_targets(*Scene self, uint32 width, uint32 height
             r.bloom_buf.release();
             r.bloom_group.release();
             r.bloom_sub.release();
+            r.bloom_mark.release();
             r.bloom_sub_layout.release();
             r.bloom_made = false;
         }

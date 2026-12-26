@@ -161,6 +161,7 @@ struct SceneNode {
     bool casts_shadows;
     bool receives_shadows;
     uint32 light_mask;
+    uint32 shadow_mask;
     float opacity;
     int rendering_order;
     int billboard;
@@ -186,10 +187,11 @@ A node. position, rotation and scale place it in its parent's space (the local m
 translation * rotation * scale); world is its world matrix after the last
 Scene_update or render. A node that is not visible hides its whole subtree. mesh,
 material and camera are ids (0, 0 and -1 when it has none); casts_shadows and
-receives_shadows choose its part in shadows, and light_mask the lights that reach it
-(SceneLight.influence). opacity (1) fades the node and its subtree: it multiplies down
+receives_shadows choose its part in shadows, light_mask the lights that reach it and
+shadow_mask (every bit by default) the ones it casts a shadow from (each against
+SceneLight.influence). opacity (1) fades the node and its subtree: it multiplies down
 the tree, a node below 1 is drawn blended (after the opaque surfaces, sorted back to
-front, casting no shadow), and one at 0 is not drawn. rendering_order (0) draws the node
+front, casting no shadow unless SceneMaterial.blend_as_solid), and one at 0 is not drawn. rendering_order (0) draws the node
 before (lower) or after (higher) others whatever its distance, ahead of every other
 ordering; with a material that skips the depth test it puts a panel on top. billboard
 (SCENE_BILLBOARD_*) turns the node to face the camera. portal makes the node's subtree a
@@ -215,6 +217,7 @@ struct SceneMesh {
     GpuBuffer morph;
     List<float> cpu_positions;
     List<uint32> cpu_indices;
+    bool fits_sphere;
 }
 ```
 
@@ -260,6 +263,9 @@ struct Scene {
     *GpuTexture skybox;
     float sky_intensity;
     bool sky_flip;
+    bool sky_as_is;
+    bool no_pbr;
+    bool opaque_far_first;
     GpuTexture sky_faces;
     bool sky_pano;
     Quat sky_rotation;
@@ -277,6 +283,7 @@ struct Scene {
     int semantic_confidence_texture;
     Mat4 semantic_transform;
     bool keep_mesh_copies;
+    float modifier_light_unit;
     SceneProfiler profiler;
 }
 ```
@@ -2144,7 +2151,7 @@ the order they were added), and the most a single draw is lit by.
 ### SCENE_MAX_SHADOWS
 
 ```eskiu
-const int SCENE_MAX_SHADOWS = 4;
+const int SCENE_MAX_SHADOWS = 8;
 ```
 
 The most shadow-casting lights at once (one layer each of the shadow map array).
@@ -2174,6 +2181,8 @@ struct SceneLight {
     Vec3 shadow_center;
     float shadow_near;
     float shadow_far;
+    bool shadow_from_light;
+    bool shadow_bias_range;
 }
 ```
 
@@ -2196,7 +2205,11 @@ A light:
   shadow_center, in world space); 0 fits the visible nodes. A spot light's shadow is a
   perspective view down its direction as wide as its outer cone, from shadow_near (0.1)
   to shadow_far (20), ViroReact's shadowNearZ and shadowFarZ; shadow_bias is then in
-  that view's (nonlinear) depth.
+  that view's (nonlinear) depth. shadow_from_light places a directional light's box as
+  ViroReact does: it looks from the light's position along its direction, shadow_radius
+  (10 when 0) to each side, from shadow_near to shadow_far. shadow_bias_range takes
+  shadow_bias as ViroReact's shadowBias: a share of the depth from shadow_near to
+  shadow_far, whatever box is used (for a spot light, before the perspective division).
 
 ### scene_ambient
 
@@ -2299,8 +2312,8 @@ const int SCENE_PBR_VIRO = 5;
 ViroReact's physically based model as virocore computes it: omni and spot lights are
 physical (intensity x 1000 / pi, the scene's intensities being ViroReact's lumens / 1000,
 falling off with the inverse square of the distance, windowed smoothly to attenuation_end),
-directional ones are not; Schlick-GGX geometry; the constant ambient lights only what is not
-metal.
+directional ones are not; Schlick-GGX geometry; roughness is at least 0.06; the constant
+ambient lights only what is not metal without an environment, and adds to it with one.
 
 ### SCENE_ALPHA_OPAQUE, SCENE_ALPHA_MASK, SCENE_ALPHA_BLEND
 
@@ -2399,6 +2412,10 @@ struct SceneMaterial {
     int color_write_mask;
     bool bloom;
     float bloom_threshold;
+    bool cull_front;
+    bool blend_as_solid;
+    bool mix_vertex_color;
+    SceneTextureSampler[6] samplers;
 }
 ```
 
@@ -2424,6 +2441,23 @@ green-screen video). no_color_write draws depth only (ViroReact's colorWriteMask
 invisible occluder, such as the real world's mesh, that hides what is behind it.
 color_write_mask writes only some channels (SCENE_COLOR_RED | GREEN | BLUE | ALPHA, as
 ViroReact's colorWriteMask); 0 writes all of them.
+
+### SceneTextureSampler
+
+```eskiu
+struct SceneTextureSampler {
+    bool own;
+    int wrap_s;
+    int wrap_t;
+    int filter;
+    int min_filter;
+    int mip_filter;
+}
+```
+
+How one texture of a material repeats and is filtered (SceneMaterial.samplers), when own:
+wrap_s and wrap_t (SCENE_WRAP_*), and SCENE_FILTER_* magnified (filter), minified
+(min_filter) and between mipmap levels (mip_filter).
 
 ### SCENE_WRAP_REPEAT, SCENE_WRAP_CLAMP, SCENE_WRAP_MIRROR
 
@@ -2486,6 +2520,15 @@ The shader variant of a material: the lighting model, the alpha mode, the blend 
 (only for blended materials) and the sidedness, packed in one int. Materials with the
 same key share a pipeline.
 
+### scene_material_draw_key
+
+```eskiu
+int scene_material_draw_key(*SceneMaterial m, float opacity)
+```
+
+The key a material draws with on a node of opacity (with its ancestors'): faded below 1,
+and then writing depth only when SceneMaterial.blend_as_solid.
+
 ### scene_key_shader
 
 ```eskiu
@@ -2526,6 +2569,14 @@ bool scene_key_double_sided(int key)
 
 Whether a material key is double-sided.
 
+### scene_key_culls_front
+
+```eskiu
+bool scene_key_culls_front(int key)
+```
+
+Whether a key draws only back faces (SceneMaterial.cull_front).
+
 ### scene_key_fade
 
 ```eskiu
@@ -2534,7 +2585,7 @@ int scene_key_fade(int key)
 
 The key of a material drawn on a node faded by its opacity (SceneNode.opacity below 1):
 blended over what is behind it with its alpha times the node's opacity, whatever the
-material's own alpha mode.
+material's own alpha mode, and without writing depth.
 
 ### scene_key_skips_depth_test
 
@@ -2550,8 +2601,8 @@ Whether a key draws over everything before it (SceneMaterial.skip_depth_test).
 bool scene_key_skips_depth_write(int key)
 ```
 
-Whether a key leaves the depth buffer as it is (SceneMaterial.skip_depth_write; blended
-keys never write depth).
+Whether a key leaves the depth buffer as it is (SceneMaterial.skip_depth_write, and blended
+materials without blend_as_solid).
 
 ### scene_key_faded
 
@@ -2642,7 +2693,8 @@ Where a shader modifier's code runs (ViroReact's VROShaderEntryPoint):
 - LIGHTING: once per light, after the material's own lighting model filled
   _lightingContribution (ambient, diffuse, specular, visibility) from _light (type,
   attenuation_start_distance, attenuation_end_distance, attenuation_falloff_exp,
-  position, direction, color, intensity, spot_inner_angle, spot_outer_angle).
+  position, direction, color, intensity, spot_inner_angle, spot_outer_angle); the
+  intensity is the light's times Scene.modifier_light_unit (1000 gives ViroReact's lumens).
 - FRAGMENT: last, on _output_color.
 
 ### SceneShaderModifier
@@ -2896,6 +2948,7 @@ struct SceneParticleEmitter {
     double duration;
     bool loop;
     double delay;
+    bool delay_each_loop;
     bool run;
     bool paused;
     bool fixed_to_emitter;
@@ -2926,7 +2979,7 @@ An emitter. node is the node it emits from (its world matrix moves the volume an
 fixed_to_emitter, the particles); draw is the node drawing them, material its material.
 The fields are ViroReact's ViroParticleEmitter props in seconds:
 - duration, loop, delay: one emission cycle lasts duration; loop starts the next; delay
-  waits before the first.
+  waits before the first, and before every one with delay_each_loop (as ViroReact).
 - run: emitting; turned off, the particles alive keep moving. paused freezes everything.
 - fixed_to_emitter: particles move with the node after they spawn (else they stay
   where they were born).
@@ -3136,7 +3189,7 @@ ScenePhysicsShape scene_physics_auto(*Scene scene, int node)
 ```
 
 The shape ViroReact's "Auto" body takes from a node: a box around the node's own mesh, in
-its scale.
+its scale (a sphere for a mesh marked SceneMesh.fits_sphere).
 
 ### scene_physics_auto_compound
 
@@ -3145,7 +3198,8 @@ ScenePhysicsShape scene_physics_auto_compound(*Scene scene, int node)
 ```
 
 ViroReact's "Compound" body without parts: a box around each mesh of the node and its
-descendants, placed as they are under the node.
+descendants (a sphere for one marked SceneMesh.fits_sphere), placed as they are under the
+node.
 
 ### ScenePhysicsCollision
 
@@ -3193,11 +3247,19 @@ simulation) and the velocities are ViroReact's.
 struct ScenePhysicsWorld {
     Vec3 gravity;
     int iterations;
+    bool multiply_materials;
+    float sleep_linear;
+    float sleep_angular;
     List<ScenePhysicsBody> bodies;
 }
 ```
 
-A physics world: gravity ((0, -9.81, 0) by default) and its bodies by id.
+A physics world: gravity ((0, -9.81, 0) by default) and its bodies by id. Two touching
+bodies combine their friction as the square root of the product and their restitution as
+the product, or the larger one against a body that does not move, and hits under 1 m/s do
+not bounce; with multiply_materials both are plain products, as Bullet's, and only the
+speed gravity gives in two steps does not bounce. A body slower than sleep_linear (0.08
+m/s) and sleep_angular (0.1 rad/s) for 2 s sleeps (Bullet's are 0.8 and 1).
 
 ### scene_physics
 
@@ -3405,7 +3467,9 @@ struct ScenePost {
     float bloom_strength;
     int bloom_passes;
     bool bloom_marked_only;
+    bool bloom_viro;
     int[8] effects;
+    bool effects_hdr;
     float time;
     Vec4 window;
     bool gamma22;
@@ -3424,7 +3488,11 @@ encoding off (Gpu_scene turns gamma on):
   horizontal and vertical blur pairs at half size (0 is 4; more spreads wider).
   bloom_marked_only blooms only the materials marked for it (SceneMaterial.bloom), as
   ViroReact: with none of them in view nothing blooms, instead of the whole image.
-- effects: SCENE_EFFECT_* in order. time (seconds, set each frame) drives the swirl, and
+  bloom_viro blooms as ViroReact does: a color past the threshold (which may then be 0)
+  whole and not only what it has over it, blurred with a 5 tap kernel of sigma 1
+  (ViroReact runs 2 bloom_passes).
+- effects: SCENE_EFFECT_* in order, on the finished image, or with effects_hdr on the
+  linear one before tone mapping, as ViroReact's native renderer. time (seconds, set each frame) drives the swirl, and
   window (left, bottom, right, top in 0..1 from the bottom left; all 0 is the whole
   image) is where the swirl and the zoom happen, as ViroReact's window mask.
 - gamma22 encodes with a power of 1/2.2 instead of the sRGB curve (ViroReact's software

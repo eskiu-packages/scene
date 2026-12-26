@@ -93,13 +93,26 @@ back-face culling and lights back faces with the flipped normal.
 `_CLAMP`, `_MIRROR`), `filter` how texels are filtered when magnified or minified
 (`SCENE_FILTER_LINEAR`, `_NEAREST`, for pixel art) and `mip_filter` whether mipmap levels
 blend (ViroReact's `wrapS`, `wrapT`, `magnificationFilter`, `minificationFilter` and
-`mipFilter`; one filter serves magnification and minification here). They apply to all of
-the material's textures; a glTF material takes its base color texture's sampler.
+`mipFilter`). They apply to all of the material's textures; a glTF material takes its base
+color texture's, and each of its other textures its own. A slot of `samplers` with `own` set gives that texture a sampler of
+its own, with separate filters when magnified and minified:
+
+```eskiu
+scene.material(m).samplers[SCENE_TEX_NORMAL] = SceneTextureSampler{own: true, wrap_s: SCENE_WRAP_CLAMP};
+```
+
+`cull_front` draws only the back faces. `mix_vertex_color` lays the vertex color over the
+texture by the color's alpha instead of multiplying them.
 
 `skip_depth_test` draws the surface over whatever was drawn before it, near or far, and
 `skip_depth_write` leaves the depth buffer as it was (ViroReact's `readsFromDepthBuffer`
 and `writesToDepthBuffer` set to false). With a node's `rendering_order` they put a panel
 or a label on top of the scene.
+
+A blended surface, or one on a node with opacity below 1, writes no depth and casts no
+shadow. `blend_as_solid` makes it behave as an opaque one in both, as in ViroReact; where its
+alpha is 0 it writes nothing. Draw order then matters more: a transparent surface hides what
+is drawn after it and lies behind it.
 
 ## Shadow catcher
 

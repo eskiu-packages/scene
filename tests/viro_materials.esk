@@ -1,0 +1,264 @@
+// The material options ViroReact's materials take: blend_as_solid (a blended or faded
+// surface still writes depth and casts shadows), cull_front, a sampler for one texture slot,
+// mix_vertex_color, node shadow masks, shadows placed by the light, and SCENE_PBR_VIRO
+// keeping its response under a modifier that changes nothing. Then the frame's options: a
+// sky shown as it is, opaque surfaces far to near, ViroReact's bloom cut and effects before
+// tone mapping.
+import <io>;
+import <mem>;
+import <libc>;
+import <gpu>;
+import <gpu/math>;
+import <scene>;
+
+const int N = 32;
+int fails = 0;
+
+void check(string what, bool ok) {
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        fails++;
+    }
+}
+
+float half_to_float(uint16 h) {
+    int e = ((int)h >> 10) & 31;
+    int m = (int)h & 1023;
+    float v = 0.0;
+    if (e == 0) v = (float)m / 1024.0 / 16384.0;
+    else v = (1.0 + (float)m / 1024.0) * (float)pow(2.0, (double)(e - 15));
+    return (h & 0x8000) != 0 ? -v : v;
+}
+
+Vec3 pixel(*uint16 px, int x, int y) {
+    *uint16 p = px + (y * N + x) * 4;
+    return Vec3{half_to_float(p[0]), half_to_float(p[1]), half_to_float(p[2])};
+}
+
+bool near3(Vec3 a, Vec3 b) {
+    Vec3 d = a - b;
+    return d.x < 0.006 && d.x > -0.006 && d.y < 0.006 && d.y > -0.006 && d.z < 0.006 && d.z > -0.006;
+}
+
+void expect(string what, Vec3 got, Vec3 want) {
+    if (!near3(got, want)) {
+        printf("FAIL %s: got %.3f %.3f %.3f, want %.3f %.3f %.3f\n", what, (double)got.x, (double)got.y, (double)got.z,
+            (double)want.x, (double)want.y, (double)want.z);
+        fails++;
+    }
+}
+
+int flat(*Scene scene, Vec4 color, int alpha_mode, int blend) {
+    SceneMaterial m = scene_material(SCENE_CONSTANT);
+    m.diffuse = color;
+    m.alpha_mode = alpha_mode;
+    m.blend_mode = blend;
+    return scene.add_material(m);
+}
+
+
+int textured(*Scene scene, int texture) {
+    SceneMaterial m = scene_material(SCENE_CONSTANT);
+    m.diffuse_texture = texture;
+    return scene.add_material(m);
+}
+
+Result<Vec3, string> shot(*Scene scene, *GpuTexture target, *uint16 px, int x, int y) {
+    scene.render_to(target)?;
+    target.read(px)?;
+    return Ok<Vec3, string>(pixel(px, x, y));
+}
+
+Result<float, string> red_at(*Scene scene, *GpuTexture target, *uint16 px) {
+    Vec3 c = shot(scene, target, px, 30, 16)?;
+    return Ok<float, string>(c.x);
+}
+
+Result<int, string> run() {
+    Gpu gpu = gpu_open()?;
+    defer gpu.release();
+    Scene scene = gpu.scene()?;
+    defer scene.release();
+    scene.post.gamma = false;
+    GpuTexture target = gpu.target_with((uint32)N, (uint32)N, WGPUTextureFormat_RGBA16Float)?;
+    defer target.release();
+    *uint16 px = alloc<uint16>(N * N * 4);
+    defer free(px);
+    SceneGeometry pg = scene_quad(2.0, 2.0);
+    int quad = scene.add_geometry(&pg)?;
+    pg.free();
+    int cam = scene.add_camera(0, scene_orthographic(2.0, 0.1, 20.0));
+    scene.node(cam).position = Vec3{0.0, 0.0, 5.0};
+    scene.set_camera(cam);
+
+    // a half transparent quad drawn first (rendering order) hides the opaque one behind it
+    int glass = flat(&scene, Vec4{1.0, 0.0, 0.0, 0.5}, SCENE_ALPHA_BLEND, SCENE_BLEND_ALPHA);
+    int front = scene.add_object(0, quad, glass);
+    scene.node(front).rendering_order = -1;
+    int back = scene.add_object(0, quad, flat(&scene, Vec4{0.0, 0.0, 1.0, 0.5}, SCENE_ALPHA_BLEND, SCENE_BLEND_ALPHA));
+    scene.node(back).position = Vec3{0.0, 0.0, -1.0};
+    expect("a blended surface writes no depth", shot(&scene, &target, px, 16, 16)?, Vec3{0.25, 0.0, 0.5});
+    scene.material(glass).blend_as_solid = true;
+    expect("blend_as_solid writes it", shot(&scene, &target, px, 16, 16)?, Vec3{0.5, 0.0, 0.0});
+    scene.material(glass).skip_depth_write = true;
+    expect("unless skip_depth_write", shot(&scene, &target, px, 16, 16)?, Vec3{0.25, 0.0, 0.5});
+    scene.material(glass).skip_depth_write = false;
+    scene.material(glass).diffuse.w = 0.0;
+    expect("where nothing shows no depth is written", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 0.5});
+    scene.remove(front);
+    scene.remove(back);
+
+    // cull_front keeps the back faces only
+    SceneMaterial inside = scene_material(SCENE_CONSTANT);
+    inside.cull_front = true;
+    int im = scene.add_material(inside);
+    int one = scene.add_object(0, quad, im);
+    expect("cull_front drops the front face", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 0.0});
+    scene.node(one).rotation = quat_axis_angle(Vec3{0.0, 1.0, 0.0}, 3.14159265);
+    expect("and keeps the back one", shot(&scene, &target, px, 16, 16)?, Vec3{1.0, 1.0, 1.0});
+    scene.remove(one);
+
+    // a sampler of its own: two texels, sharp when nearest
+    uint8[8] rgba = {255, 0, 0, 255, 0, 0, 255, 255};
+    GpuImageOptions lin = GpuImageOptions{srgb: false};
+    int tex = scene.add_texture(gpu.image_with(2, 1, &rgba[0], &lin)?);
+    int tm = textured(&scene, tex);
+    int sheet = scene.add_object(0, quad, tm);
+    Vec3 soft = shot(&scene, &target, px, 14, 16)?;
+    check("linear mixes the texels", soft.x > 0.3 && soft.z > 0.2);
+    scene.material(tm).samplers[SCENE_TEX_DIFFUSE] = SceneTextureSampler{own: true, filter: SCENE_FILTER_NEAREST};
+    expect("a slot's own nearest filter", shot(&scene, &target, px, 14, 16)?, Vec3{1.0, 0.0, 0.0});
+    scene.remove(sheet);
+
+    // the vertex color over the texture by its alpha
+    SceneGeometry cg = scene_quad(2.0, 2.0);
+    cg.color(Vec4{0.0, 1.0, 0.0, 0.25});
+    int colored = scene.add_geometry(&cg)?;
+    cg.free();
+    uint8[4] red = {255, 0, 0, 255};
+    int mm = textured(&scene, scene.add_texture(gpu.image_with(1, 1, &red[0], &lin)?));
+    scene.material(mm).mix_vertex_color = true;
+    int mixed = scene.add_object(0, colored, mm);
+    expect("mix_vertex_color", shot(&scene, &target, px, 16, 16)?, Vec3{0.75, 0.25, 0.0});
+    scene.remove(mixed);
+
+    // SCENE_PBR_VIRO with an empty modifier
+    int pm = scene.add_material(scene_material(SCENE_PBR_VIRO));
+    scene.material(pm).diffuse = Vec4{0.8, 0.5, 0.2, 1.0};
+    scene.material(pm).roughness = 0.4;
+    scene.material(pm).metalness = 0.3;
+    int lit = scene.add_object(0, quad, pm);
+    scene.add_light(scene_ambient(Vec3{1.0, 1.0, 1.0}, 0.2));
+    int pl = scene.add_light(scene_point(Vec3{0.5, 0.5, 2.0}, Vec3{1.0, 1.0, 1.0}, 1.0, 0.0, 20.0));
+    Vec3 plain = shot(&scene, &target, px, 16, 16)?;
+    check("the quad is lit", plain.x > 0.1);
+    List<SceneShaderModifier> l;
+    List_push(&l, scene_modifier(SCENE_MODIFIER_FRAGMENT, "", "_output_color.rgb *= 1.0;"));
+    Result<int, string> prog = scene.add_shader(&l);
+    l.free();
+    scene.material(pm).shader = prog?;
+    expect("a modifier keeps the physically based response", shot(&scene, &target, px, 16, 16)?, plain);
+    scene.material(pm).shader = 0;
+    scene.light(pl).enabled = false;
+    scene.remove(lit);
+
+    // shadows: which lights a node casts from, and a box placed by the light
+    scene.background = Vec4{0.0, 0.0, 0.0, 1.0};
+    int white = scene.add_material(scene_material(SCENE_LAMBERT));
+    int wall = scene.add_object(0, quad, white);
+    scene.node(wall).position = Vec3{0.0, 0.0, -1.0};
+    int caster = scene.add_object(0, quad, white);
+    scene.node(caster).scale = Vec3{0.25, 0.25, 1.0};
+    scene.node(caster).position = Vec3{0.0, 0.0, 1.0};
+    SceneLight sun = scene_directional(Vec3{0.5, 0.0, -1.0}, Vec3{1.0, 1.0, 1.0}, 1.0);
+    sun.casts_shadows = true;
+    int sl = scene.add_light(sun);
+    // the shadow is one meter to the right
+    float dark = red_at(&scene, &target, px)?;
+    check("in shadow", dark < 0.25);
+    scene.node(caster).shadow_mask = 2;
+    check("shadow_mask leaves the light out", red_at(&scene, &target, px)? > 0.8);
+    scene.node(caster).shadow_mask = 1;
+    scene.material(white).alpha_mode = SCENE_ALPHA_BLEND;
+    check("a blended caster casts none", red_at(&scene, &target, px)? > 0.8);
+    scene.material(white).blend_as_solid = true;
+    check("blend_as_solid casts one", red_at(&scene, &target, px)? < 0.25);
+    scene.light(sl).shadow_from_light = true;
+    scene.light(sl).shadow_bias_range = true;
+    scene.light(sl).shadow_bias = 0.005;
+    scene.light(sl).position = Vec3{-2.0, 0.0, 5.0};
+    check("placed by the light", red_at(&scene, &target, px)? < 0.25);
+    scene.light(sl).shadow_far = 3.0;
+    check("past shadow_far is lit", red_at(&scene, &target, px)? > 0.8);
+    scene.light(sl).shadow_far = 20.0;
+    scene.light(sl).position = Vec3{30.0, 0.0, 5.0};
+    check("outside its box is lit", red_at(&scene, &target, px)? > 0.8);
+    scene.remove(wall);
+    scene.remove(caster);
+    scene.light(sl).enabled = false;
+
+    // the near one of two opaque quads without a depth test
+    int nearer = flat(&scene, Vec4{1.0, 0.0, 0.0, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    int farther = flat(&scene, Vec4{0.0, 0.0, 1.0, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    scene.material(nearer).skip_depth_test = true;
+    scene.material(farther).skip_depth_test = true;
+    int na = scene.add_object(0, quad, nearer);
+    int fa = scene.add_object(0, quad, farther);
+    scene.node(fa).position = Vec3{0.0, 0.0, -1.0};
+    expect("the last drawn is the farthest", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 1.0});
+    scene.opaque_far_first = true;
+    expect("opaque_far_first", shot(&scene, &target, px, 16, 16)?, Vec3{1.0, 0.0, 0.0});
+    scene.remove(na);
+    scene.remove(fa);
+
+    // a half gray sky under Hable's curve, alone and under a half transparent black quad
+    uint8[4] gray = {128, 128, 128, 255};
+    GpuTexture sky = gpu.image_with(1, 1, &gray[0], &lin)?;
+    defer sky.release();
+    scene.set_sky_360(&sky);
+    scene.post.tone_mapping = SCENE_TONE_HABLE;
+    check("the sky is tone mapped", shot(&scene, &target, px, 16, 16)?.x < 0.45);
+    scene.sky_as_is = true;
+    expect("sky_as_is", shot(&scene, &target, px, 16, 16)?, Vec3{0.502, 0.502, 0.502});
+    int over = scene.add_object(0, quad, flat(&scene, Vec4{0.0, 0.0, 0.0, 1.0}, SCENE_ALPHA_OPAQUE, 0));
+    expect("a surface over it", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 0.0});
+    scene.remove(over);
+    scene.set_skybox(null);
+    scene.post.tone_mapping = SCENE_TONE_NONE;
+
+    // a color just past the threshold blooms whole
+    int glow = flat(&scene, Vec4{0.6, 0.6, 0.6, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    scene.material(glow).bloom = true;
+    scene.material(glow).bloom_threshold = 0.5;
+    int lamp = scene.add_object(0, quad, glow);
+    scene.post.bloom = true;
+    scene.post.bloom_marked_only = true;
+    scene.post.bloom_threshold = 0.5;
+    scene.post.bloom_passes = 2;
+    check("the excess blooms", near3(shot(&scene, &target, px, 16, 16)?, Vec3{0.7, 0.7, 0.7}));
+    scene.post.bloom_viro = true;
+    check("bloom_viro: all of it", near3(shot(&scene, &target, px, 16, 16)?, Vec3{1.2, 1.2, 1.2}));
+    scene.material(glow).bloom_threshold = 0.7;
+    expect("under the material's own threshold", shot(&scene, &target, px, 16, 16)?, Vec3{0.6, 0.6, 0.6});
+    scene.post.bloom = false;
+
+    // inverted before the curve: 1 - 0.6, then c / (1 + c)
+    scene.post.tone_mapping = SCENE_TONE_REINHARD;
+    scene.post.effects[0] = SCENE_EFFECT_INVERTED;
+    expect("an effect on the finished image", shot(&scene, &target, px, 16, 16)?, Vec3{0.625, 0.625, 0.625});
+    scene.post.effects_hdr = true;
+    expect("effects_hdr", shot(&scene, &target, px, 16, 16)?, Vec3{0.2857, 0.2857, 0.2857});
+    scene.remove(lamp);
+    return Ok<int, string>(0);
+}
+
+int main() {
+    Result<int, string> r = run();
+    if (!r.ok) {
+        printf("FAIL %s\n", r.error);
+        return 1;
+    }
+    if (fails > 0) return 1;
+    printf("viro_materials: ok\n");
+    return 0;
+}

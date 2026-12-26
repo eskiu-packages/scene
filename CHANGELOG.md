@@ -12,11 +12,25 @@ All notable changes to this package are documented here. The format follows
 - `SCENE_DRAG_PLACED` with `SceneInput_place_with`: a drag whose place the app decides, such as a surface an AR session found.
 - `SceneInput_hover` with `own_hover`: a hover along its own ray, apart from the pointer's.
 - `SceneInput.viro_presses`: a press released on the node it dragged is clicked, and a cancelled one sends its click up, as in ViroReact.
+- `ScenePhysicsWorld.multiply_materials`: friction and restitution combined as Bullet does (plain products, any speed bounces); `sleep_linear` and `sleep_angular`, the speeds under which a body goes to sleep.
+- `SceneMesh.fits_sphere`: a body shape fitted to the mesh is a sphere.
+- `SceneMaterial.blend_as_solid`: a blended or faded surface still writes depth, casts shadows and hides bloom; `cull_front`; `samplers`, a sampler for one texture slot; `mix_vertex_color`, the vertex color laid over the texture by its alpha.
+- `scene_material_draw_key`, `scene_key_culls_front`.
+- `SceneNode.shadow_mask`: the lights a node casts shadows from.
+- `SceneLight.shadow_from_light` (a directional light's shadow box starts at its position) and `shadow_bias_range` (the bias as a share of the depth range).
+- `Scene.sky_as_is`: the sky left out of the tone mapping. `Scene.opaque_far_first`: opaque surfaces with no depth test drawn far to near.
+- `ScenePost.bloom_viro`, ViroReact's bloom cut and blur, and `effects_hdr`, the effects before tone mapping.
+- `SceneParticleEmitter.delay_each_loop`.
+- `Scene.no_pbr`: physically based materials lit as Blinn ones.
+- `Scene.modifier_light_unit`: what a lighting modifier reads as `_light.intensity`.
 
 ### Changed
 
 - A `SCENE_DRAG_FIXED_TO_PLANE` drag past its maximum distance slides along it instead of stopping.
 - Once a pinch or a rotation passes its threshold every change is reported.
+- Up to 8 lights cast shadows (4).
+- Each texture of a glTF material uses its own sampler, minification filter included, instead of the base color texture's.
+- `SCENE_PBR_VIRO` follows virocore more closely: roughness is at least 0.06, the constant ambient adds to an environment, and a material with a shader modifier keeps the model instead of falling back to `SCENE_PBR`.
 
 ## [0.4.0] - 2026-12-25
 

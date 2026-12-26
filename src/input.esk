@@ -203,8 +203,7 @@ bool Scene_hit_test(*Scene self, SceneRay ray, *SceneHit hit) {
     for (i in 0..n) {
         *SceneNode node = &self.nodes.data[all.data[i].node];
         int m = node.material > 0 && node.material < self.materials.size ? node.material : 0;
-        int key = scene_material_key(&self.materials.data[m]);
-        if (node.opacity < 1.0) key = scene_key_fade(key);
+        int key = scene_material_draw_key(&self.materials.data[m], node.opacity);
         bool reads = !scene_key_skips_depth_test(key);
         bool writes = !scene_key_skips_depth_write(key);
         if (!reads) {

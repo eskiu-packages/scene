@@ -137,6 +137,8 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
             bi = &self.bodies.data[i];
         }
     }
+    // what a body at rest gains between contacts must not bounce
+    float bounce_from = self.multiply_materials ? self.gravity.length() * h * 2.0 : 1.0;
     // prepare: effective masses, friction directions, restitution, position bias
     for (k in 0..self._contacts.size) {
         *_PhContact c = &self._contacts.data[k];
@@ -156,9 +158,11 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
         c.mass_t2 = _ph_eff_mass(a, b, c.ra, c.rb, c.t2);
         float vn = (_ph_point_velocity(a, c.ra) - _ph_point_velocity(b, c.rb)).dot(nn);
         float e = a.restitution * b.restitution;
-        if (a.restitution > b.restitution && b._inv_mass == 0.0) e = a.restitution;
-        if (b.restitution > a.restitution && a._inv_mass == 0.0) e = b.restitution;
-        c.restitution_v = vn < -1.0 ? -e * vn : 0.0;
+        if (!self.multiply_materials) {
+            if (a.restitution > b.restitution && b._inv_mass == 0.0) e = a.restitution;
+            if (b.restitution > a.restitution && a._inv_mass == 0.0) e = b.restitution;
+        }
+        c.restitution_v = vn < -bounce_from ? -e * vn : 0.0;
         float slop = 0.005;
         c.bias = c.depth > slop ? 0.2 / h * (c.depth - slop) : 0.0;
     }
@@ -177,7 +181,8 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
             Vec3 p = c.normal * applied;
             _ph_apply(a, p, c.ra);
             _ph_apply(b, -p, c.rb);
-            float mu = (float)sqrt((double)(a.friction * b.friction));
+            float mu = a.friction * b.friction;
+            if (!self.multiply_materials) mu = (float)sqrt((double)mu);
             float maxf = mu * c.accum_n;
             dv = _ph_point_velocity(a, c.ra) - _ph_point_velocity(b, c.rb);
             float l1 = -c.mass_t1 * dv.dot(c.t1);
@@ -204,7 +209,7 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
         Vec3 w = b.angular_velocity;
         float wl = w.length();
         if (wl > 1e-9) b._rot = (quat_axis_angle(w / wl, wl * h) * b._rot).normalize();
-        if (b.linear_velocity.length() < 0.08 && wl < 0.1 && b._velocity_mode == 0 && b._forces.size == 0) {
+        if (b.linear_velocity.length() < self.sleep_linear && wl < self.sleep_angular && b._velocity_mode == 0 && b._forces.size == 0) {
             b._sleep_time += h;
             if (b._sleep_time > 2.0) {
                 b.sleeping = true;

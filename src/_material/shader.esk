@@ -41,6 +41,7 @@ void scene_material_shader_with(int key, *SceneShader prog, *String out) {
         String_append(out, _scene_pbr_wgsl);
     } else if (lighting == SCENE_PBR_VIRO) {
         String_append(out, _scene_pbr_viro_wgsl);
+        String_append(out, _scene_pbr_viro_shade);
     } else {
         String_append(out, _scene_classic_head);
         if (lighting == SCENE_PHONG) String_append(out, _scene_phong_spec);
@@ -60,6 +61,8 @@ void scene_material_shader_with(int key, *SceneShader prog, *String out) {
     } else {
         String_append(out, "    let alpha = clamp(draw.info.w, 0.0, 1.0);\n");
     }
+    // nothing is there to hide what comes after
+    if (!scene_key_skips_depth_write(key)) String_append(out, "    if (alpha <= 0.0) { discard; }\n");
     if (blend == SCENE_BLEND_MULTIPLY) String_append(out, "    color = mix(vec3<f32>(1.0), color, alpha);\n");
     if (blend == SCENE_BLEND_SCREEN) String_append(out, "    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha;\n");
     String_append(out, "    return vec4<f32>(color, alpha);\n}\n");
@@ -79,7 +82,8 @@ void scene_material_shader_with(int key, *SceneShader prog, *String out) {
 // - LIGHTING: once per light, after the material's own lighting model filled
 //   _lightingContribution (ambient, diffuse, specular, visibility) from _light (type,
 //   attenuation_start_distance, attenuation_end_distance, attenuation_falloff_exp,
-//   position, direction, color, intensity, spot_inner_angle, spot_outer_angle).
+//   position, direction, color, intensity, spot_inner_angle, spot_outer_angle); the
+//   intensity is the light's times Scene.modifier_light_unit (1000 gives ViroReact's lumens).
 // - FRAGMENT: last, on _output_color.
 const int SCENE_MODIFIER_GEOMETRY = 0;
 const int SCENE_MODIFIER_VERTEX = 1;
@@ -317,7 +321,7 @@ string _scene_mod_structs =
     "    m.position = vec4<f32>(li.position.xyz, 1.0);\n"
     "    m.direction = vec4<f32>(li.direction.xyz, 0.0);\n"
     "    m.color = li.color.rgb;\n"
-    "    m.intensity = li.color.w;\n"
+    "    m.intensity = li.color.w * frame.forward.w;\n"
     "    m.spot_inner_angle = acos(clamp(li.spot.x, -1.0, 1.0));\n"
     "    m.spot_outer_angle = acos(clamp(li.spot.y, -1.0, 1.0));\n"
     "    return m;\n"
@@ -351,8 +355,7 @@ string _scene_varying_interp(string t) {
 // entry points.
 void _scene_modified_shader(int key, *SceneShader p, *String out) {
     int lighting = scene_key_lighting(key);
-    // with modifiers, ViroReact's model goes through the standard PBR path
-    if (lighting == SCENE_PBR_VIRO) lighting = SCENE_PBR;
+
     int alpha = scene_key_alpha(key);
     int blend = scene_key_blend(key);
     // the common prelude, the program's varyings added to V
@@ -471,6 +474,7 @@ void _scene_modified_shader(int key, *SceneShader p, *String out) {
                 "    let lm_f0 = mix(vec3<f32>(0.04), s.base.rgb, s.metal);\n"
                 "    let lm_nv = max(dot(s.n, s.v), 1e-4);\n");
         }
+        if (lighting == SCENE_PBR_VIRO) out.append(_scene_pbr_viro_wgsl);
         lit.append("    let lm_count = u32(draw.info.x);\n"
             "    for (var lm_k = 0u; lm_k < lm_count; lm_k++) {\n"
             "        let lm_i = draw_light(lm_k);\n"
@@ -494,6 +498,9 @@ void _scene_modified_shader(int key, *SceneShader p, *String out) {
                 "        let lm_kd = (1.0 - lm_f) * (1.0 - s.metal);\n"
                 "        _lightingContribution.diffuse = lm_kd * lm_radiance * lm_nl;\n"
                 "        _lightingContribution.specular = lm_f * lm_d * lm_vis * lm_radiance * lm_nl * PI;\n");
+        } else if (lighting == SCENE_PBR_VIRO) {
+            // virocore's physically based contribution has the surface's color in it already
+            lit.append("        _lightingContribution.diffuse = viro_direct(s, lm_i);\n");
         } else {
             lit.append("        _lightingContribution.diffuse = lm_radiance * lm_nl;\n");
             if (lighting == SCENE_PHONG) lit.append("        if (lm_nl > 0.0) { _lightingContribution.specular = lm_radiance * pow(max(dot(s.v, reflect(-lm_l, s.n)), 0.0), s.shininess); }\n");
@@ -521,6 +528,8 @@ void _scene_modified_shader(int key, *SceneShader p, *String out) {
                 "        lm_color += frame.ambient.rgb * s.base.rgb * s.ao;\n"
                 "    }\n"
                 "    shaded = lm_color;\n    }\n");
+        } else if (lighting == SCENE_PBR_VIRO) {
+            lit.append("    shaded = viro_ambient(s) + lm_amb * s.base.rgb + lm_diff + lm_spec;\n    }\n");
         } else {
             lit.append("    shaded = frame.ambient.rgb * s.base.rgb + lm_amb * s.base.rgb + lm_diff * s.base.rgb * _surface.diffuse_intensity + lm_spec * s.spec;\n    }\n");
         }
@@ -578,6 +587,7 @@ void _scene_modified_shader(int key, *SceneShader p, *String out) {
         return;
     }
     out.append("    alpha = clamp(_output_color.a, 0.0, 1.0);\n");
+    if (!scene_key_skips_depth_write(key)) out.append("    if (alpha <= 0.0) { discard; }\n");
     if (blend == SCENE_BLEND_MULTIPLY) out.append("    color = mix(vec3<f32>(1.0), color, alpha);\n");
     if (blend == SCENE_BLEND_SCREEN) out.append("    color = clamp(color, vec3<f32>(0.0), vec3<f32>(1.0)) * alpha;\n");
     out.append("    return vec4<f32>(color, alpha);\n}\n");

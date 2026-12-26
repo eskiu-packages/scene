@@ -27,7 +27,7 @@ ViroReact's properties are in milliseconds; here they are in seconds.
 
 | Field | Default | Meaning |
 |---|---|---|
-| `duration`, `loop`, `delay` | 2, true, 0 | one emission cycle, whether the next one follows, the wait before the first |
+| `duration`, `loop`, `delay` | 2, true, 0 | one emission cycle, whether the next one follows, the wait before the first (before each one with `delay_each_loop`, as ViroReact) |
 | `run` | true | emitting; turned off, the particles alive keep going |
 | `paused` | false | freezes the particles and the emitter's clock |
 | `fixed_to_emitter` | true | particles move with the node after spawning; false leaves them where they were born |
