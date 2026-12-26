@@ -1781,6 +1781,14 @@ where FIXED_DISTANCE would take the node, in finer steps (SCENE_REPORT_THRESHOLD
 scroll or swipe drawn by the app; once it turns SCENE_SWIPE_SLOP about the pointer, its
 release is not a click.
 
+### SCENE_DRAG_PLACED
+
+```eskiu
+const int SCENE_DRAG_PLACED = 4;
+```
+
+where SceneInput_place_with's function says (AR surfaces), else as SCENE_DRAG_FIXED_DISTANCE
+
 ### SceneEvent
 
 ```eskiu
@@ -1857,8 +1865,10 @@ struct SceneInput {
     Vec3 drag_last;
     int pinched;
     float pinch_last;
+    bool pinch_moved;
     int rotated;
     float rotate_last;
+    bool rotate_moved;
     int hovered;
     int hover_candidate;
     double hover_since;
@@ -1878,6 +1888,10 @@ struct SceneInput {
     double tap_time;
     int listen;
     fn(*SceneEvent)->void listener;
+    bool viro_presses;
+    bool own_hover;
+    bool places;
+    fn(SceneRay, Vec3, float, bool, *Vec3)->bool place;
 }
 ```
 
@@ -1918,7 +1932,18 @@ void SceneInput_set_drag(*SceneInput self, int node, int type, Vec3 plane_point,
 
 How node moves when dragged: type is a SCENE_DRAG_* value; for SCENE_DRAG_FIXED_TO_PLANE
 the plane goes through plane_point with normal plane_normal (world space), and the node
-stays within max_distance of the pointer.
+stays within max_distance of the pointer (past it, it slides along that distance).
+
+### SceneInput_place_with
+
+```eskiu
+void SceneInput_place_with(*SceneInput self, escaping fn(SceneRay, Vec3, float, bool, *Vec3)->bool place)
+```
+
+Sets the function that places a SCENE_DRAG_PLACED drag: given the pointer's ray, where the
+node last was, its distance from the ray's origin and whether the drag is ending, it puts
+where the node goes (world space) in its last argument; false falls back to
+SCENE_DRAG_FIXED_DISTANCE.
 
 ### SceneInput_set_fuse_time
 
@@ -1955,6 +1980,15 @@ void SceneInput_pointer(*SceneInput self, *Scene scene, SceneRay ray, double tim
 
 Moves the pointer: ray is where it points now and time the event time in seconds.
 Runs the hit test, reports hover changes and moves a node being dragged.
+
+### SceneInput_hover
+
+```eskiu
+void SceneInput_hover(*SceneInput self, *Scene scene, SceneRay ray, double time)
+```
+
+The hover alone, along ray at time (seconds), for a hover that is not the pointer's
+(own_hover): a phone's follows its center, whatever a finger does.
 
 ### SceneInput_press
 
@@ -2012,7 +2046,8 @@ void SceneInput_cancel(*SceneInput self, *Scene scene)
 ```
 
 Ends a press without a click (the system took the gesture, or a second finger came
-down): the drag ends, and no click up or clicked is sent.
+down): the drag ends, and no click up or clicked is sent (with viro_presses, a click up with
+no position).
 
 ### SceneInput_pinch
 
@@ -3305,6 +3340,15 @@ void ScenePhysicsWorld_set_shape(*ScenePhysicsWorld self, *Scene scene, int id, 
 Gives a body another shape (taken over, scaled as ScenePhysicsWorld_add does), keeping its
 id, its tag and its handler: for a shape rebuilt often, as the world's mesh, where a new
 body each time would leave the ids of the old ones behind. Wakes the bodies around it.
+
+### ScenePhysicsWorld_set_inertia
+
+```eskiu
+void ScenePhysicsWorld_set_inertia(*ScenePhysicsWorld self, int id, Vec3 inertia)
+```
+
+Gives a dynamic body its moments of inertia about its own axes, in place of the ones its shape
+and mass make (until it gets another shape); a zero keeps it from turning about that axis.
 
 ### ScenePhysicsWorld_refresh
 
