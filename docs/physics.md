@@ -47,6 +47,12 @@ As in ViroReact, a static or kinematic body's mass is 0 and a dynamic body needs
 | `linear_velocity`, `angular_velocity` | 0 | read or set directly |
 | `sleeping` | | a body nearly still for 2 s sleeps until something touches it or a force, impulse or velocity is given |
 
+`world.multiply_materials = true` combines friction and restitution as Bullet (and so
+ViroReact) does: plain products, against any body, with no least speed to bounce, so a ball
+bounces only on a floor with a restitution of its own. `world.sleep_linear` and
+`world.sleep_angular` (0.08 m/s and 0.1 rad/s) are the speeds under which a body goes to
+sleep; Bullet's are 0.8 and 1.
+
 The node's scale applies to the shape when the body is added. After moving a dynamic body's
 node by hand, `ScenePhysicsWorld_refresh(&scene, id)` takes the new transform.
 `ScenePhysicsWorld_remove(id)` takes a body out for good.
@@ -57,12 +63,13 @@ node by hand, `ScenePhysicsWorld_refresh(&scene, id)` takes the new transform.
 |---|---|
 | `scene_physics_box(Vec3{w, h, l})` | `Box` with width, height and length |
 | `scene_physics_sphere(r)` | `Sphere` |
-| `scene_physics_auto(&scene, node)` | no shape given: a box around the node's mesh, in its scale |
-| `scene_physics_auto_compound(&scene, node)` | `Compound` without parts: a box per mesh in the node and its descendants |
+| `scene_physics_auto(&scene, node)` | no shape given: a box around the node's mesh, in its scale (a sphere for a mesh marked `SceneMesh.fits_sphere`) |
+| `scene_physics_auto_compound(&scene, node)` | `Compound` without parts: a box (or a sphere, as above) per mesh in the node and its descendants |
 | `scene_physics_compound()` + `_add_box(size, offset)`, `_add_sphere(r, offset)` | `Compound` with authored parts, weighted by volume for the center of mass |
 | `scene_physics_triangles(corners, count)`, `scene_physics_geometry(&geometry)` | the world mesh and depth mesh bodies: triangles (three corners each) for static and kinematic bodies |
 
-ViroReact's automatic shape is a sphere for sphere geometry; here it is always a box.
+ViroReact's automatic shape is a sphere for sphere geometry; here it is a box until the mesh is
+marked: `scene.meshes.data[ball].fits_sphere = true;`.
 
 A triangle mesh is for what does not move under the simulation: the real world's mesh in AR
 (arscene's `ArWorldMesh.physics`), the depth image as a mesh (`ArDepthCollider`), or a level's

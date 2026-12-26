@@ -6,6 +6,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `ScenePhysicsWorld.multiply_materials`: friction and restitution combined as Bullet does (plain products, any speed bounces); `sleep_linear` and `sleep_angular`, the speeds under which a body goes to sleep.
+- `SceneMesh.fits_sphere`: a body shape fitted to the mesh is a sphere.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed

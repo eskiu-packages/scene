@@ -83,6 +83,38 @@ void supports(*Scene scene) {
     scene.remove(n);
 }
 
+// Bullet's rules, when the world asks for them: products, any speed bounces.
+void materials_multiplied(*Scene scene) {
+    float[4] peak;
+    for (mode in 0..4) {
+        ScenePhysicsWorld w = scene_physics();
+        w.multiply_materials = mode >= 1;
+        int floor_node = scene.add_node(0, "floor");
+        int ball_node = scene.add_node(0, "ball");
+        // slow: from 3 cm for mode 3, about 0.77 m/s at the floor
+        scene.node(ball_node).position = Vec3{0.0, mode == 3 ? 0.53 : 2.0, 0.0};
+        int floor = w.add(scene, floor_node, SCENE_BODY_STATIC, 0.0, scene_physics_box(Vec3{4.0, 0.0, 4.0}));
+        int ball = w.add(scene, ball_node, SCENE_BODY_DYNAMIC, 1.0, scene_physics_sphere(0.5));
+        w.body(ball).restitution = 1.0;
+        w.body(floor).restitution = mode >= 2 ? 0.8 : 0.0;
+        w.update(scene, 0.0);
+        float low = 10.0;
+        for (i in 1..200) {
+            w.update(scene, (double)i / 60.0);
+            float y = scene.node(ball_node).position.y;
+            if (y < low) low = y;
+            else if (low < 0.52 && y > peak[mode]) peak[mode] = y;
+        }
+        w.free();
+        scene.remove(floor_node);
+        scene.remove(ball_node);
+    }
+    check("the larger restitution by default", peak[0] > 1.0);
+    check("none against a floor without", peak[1] < 0.55);
+    check("the product with one", peak[2] > 1.0);
+    check("a slow hit bounces too", peak[3] > 0.512);
+}
+
 Result<int, string> run() {
     Gpu gpu = gpu_open()?;
     defer gpu.release();
@@ -90,6 +122,7 @@ Result<int, string> run() {
     defer scene.release();
 
     supports(&scene);
+    materials_multiplied(&scene);
 
     // free fall: 1 s from rest in 60 steps of 1/60 s
     ScenePhysicsWorld w = scene_physics();

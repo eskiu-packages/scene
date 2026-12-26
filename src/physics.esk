@@ -148,6 +148,11 @@ void _ph_mesh_box(*Scene scene, int node, Mat4 to_root, *ScenePhysicsShape s) {
         scene_decompose(to_root, &t, &r, &sc);
         Vec3 mid = (m.min + m.max) * 0.5;
         Vec3 off = to_root.point(mid);
+        if (m.fits_sphere) {
+            float span = fmax(size.x, fmax(size.y, size.z)) * fmax(sc.x, fmax(sc.y, sc.z));
+            List_push(&s.parts, ScenePhysicsPart{_PH_SPHERE, Vec3{span * 0.5, span * 0.5, span * 0.5}, off, r});
+            return;
+        }
         List_push(&s.parts, ScenePhysicsPart{_PH_BOX, Vec3{size.x * sc.x, size.y * sc.y, size.z * sc.z}, off, r});
     }
 }
@@ -164,7 +169,7 @@ void _ph_auto_compound(*Scene scene, int root, int node, Mat4 inv_root, Vec3 roo
 }
 
 // The shape ViroReact's "Auto" body takes from a node: a box around the node's own mesh, in
-// its scale.
+// its scale (a sphere for a mesh marked SceneMesh.fits_sphere).
 ScenePhysicsShape scene_physics_auto(*Scene scene, int node) {
     Scene_update(scene);
     ScenePhysicsShape s;
@@ -177,7 +182,8 @@ ScenePhysicsShape scene_physics_auto(*Scene scene, int node) {
 }
 
 // ViroReact's "Compound" body without parts: a box around each mesh of the node and its
-// descendants, placed as they are under the node.
+// descendants (a sphere for one marked SceneMesh.fits_sphere), placed as they are under the
+// node.
 ScenePhysicsShape scene_physics_auto_compound(*Scene scene, int node) {
     Scene_update(scene);
     ScenePhysicsShape s;
@@ -271,10 +277,18 @@ struct _PhContact {
     float restitution_v;
 }
 
-// A physics world: gravity ((0, -9.81, 0) by default) and its bodies by id.
+// A physics world: gravity ((0, -9.81, 0) by default) and its bodies by id. Two touching
+// bodies combine their friction as the square root of the product and their restitution as
+// the product, or the larger one against a body that does not move, and hits under 1 m/s do
+// not bounce; with multiply_materials both are plain products, as Bullet's, and only the
+// speed gravity gives in two steps does not bounce. A body slower than sleep_linear (0.08
+// m/s) and sleep_angular (0.1 rad/s) for 2 s sleeps (Bullet's are 0.8 and 1).
 struct ScenePhysicsWorld {
     Vec3 gravity;
     int iterations;
+    bool multiply_materials;
+    float sleep_linear;
+    float sleep_angular;
     List<ScenePhysicsBody> bodies;
     List<_PhContact> _contacts;
     List<int> _live;
@@ -288,6 +302,8 @@ ScenePhysicsWorld scene_physics() {
     ScenePhysicsWorld w;
     w.gravity = Vec3{0.0, -9.81, 0.0};
     w.iterations = 10;
+    w.sleep_linear = 0.08;
+    w.sleep_angular = 0.1;
     return w;
 }
 

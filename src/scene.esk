@@ -187,6 +187,9 @@ struct SceneMesh {
     // is set, for hit tests against the triangles (SceneNode.precise_hits)
     List<float> cpu_positions;
     List<uint32> cpu_indices;
+    // a body shape fitted to the mesh is a sphere of half its longest side instead of a box
+    // (scene_physics_auto, scene_physics_auto_compound), as ViroReact's for a ViroSphere
+    bool fits_sphere;
 }
 
 // A glTF model added with Scene_add_gltf: root is the node holding it; nodes maps each glTF
