@@ -6,8 +6,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-25
+
 ### Changed
 
+- Depends on gpu 0.8.2, font 0.1.2.
 - A mesh takes 68 bytes a vertex on the GPU instead of 104: normals, tangents, colors and joints are half floats and weights 16-bit fractions; positions and texture coordinates stay 32-bit. `SceneGeometry` and `SCENE_VERTEX_FLOATS` are unchanged, and shaders still read `f32`. A pipeline of your own that draws a scene's meshes takes `SCENE_VERTEX_BYTES` as its stride, not `SCENE_VERTEX_FLOATS * 4`.
 - Colors past 65504 and weights outside 0 to 1 are clamped, and a mesh with a joint index past 2048 is refused.
 
@@ -23,7 +26,7 @@ All notable changes to this package are documented here. The format follows
 - Physics: removed bodies cost nothing in the search for contacts and free their shapes.
 - Physics: every part of a compound counts in its mass (the ones past 64 did not), and more than 64 parts without volume no longer write past a buffer.
 
-## [0.3.1] - 2026-12-23
+## [0.3.1]
 
 ### Changed
 
