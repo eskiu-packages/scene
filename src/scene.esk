@@ -365,6 +365,7 @@ struct _SceneRenderer {
     // over post.bloom_threshold from the bloom source (one value buffer per draw)
     GpuBindLayout bloom_sub_layout;
     GpuPipeline bloom_sub;
+    GpuPipeline bloom_mark;
     List<GpuBuffer> bloom_sub_bufs;
     List<GpuBindGroup> bloom_sub_groups;
     // multisampling: the sample count the pipelines were made with, the multisampled targets
@@ -433,6 +434,11 @@ struct Scene {
     *GpuTexture skybox;
     float sky_intensity;
     bool sky_flip;
+    // the sky is shown as it is, not tone mapped (portals' skies too), as ViroReact's
+    bool sky_as_is;
+    // opaque surfaces with no depth test are drawn far to near, the nearest on top, as
+    // ViroReact draws them (they go near to far otherwise)
+    bool opaque_far_first;
     GpuTexture sky_faces;
     bool sky_pano;
     Quat sky_rotation;

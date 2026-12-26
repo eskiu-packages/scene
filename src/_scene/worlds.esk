@@ -81,6 +81,10 @@ Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world)
             layout: &layout, groups: &sgroups[0], group_count: 3, depth: true, depth_format: SCENE_DEPTH_FORMAT, depth_read_only: true,
             depth_compare: WGPUCompareFunction_LessEqual, blend_state: &sub, samples: r.samples > 1 ? r.samples : (uint32)1};
         r.bloom_sub = self.gpu.pipeline(&sd)?;
+        sub = WGPUBlendState{color: WGPUBlendComponent{operation: WGPUBlendOperation_Add,
+            srcFactor: WGPUBlendFactor_Zero, dstFactor: WGPUBlendFactor_One}, alpha: WGPUBlendComponent{operation: WGPUBlendOperation_Add,
+            srcFactor: WGPUBlendFactor_One, dstFactor: WGPUBlendFactor_Zero}};
+        r.bloom_mark = self.gpu.pipeline(&sd)?;
         r.bloom_buf = self.gpu.uniform(null, 80)?;
         r.bloom_group = r.shadow_layout.group()?;
         r.bloom_group.buffer(0, &r.bloom_buf);
@@ -112,14 +116,16 @@ Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world)
         _scene_draw(self, &pass, d, p);
     }
     // a material above the shared threshold: its excess taken off where it shows, so the
-    // shared cut leaves what passes its own threshold
-    float base = self.post.bloom_threshold > 0.0 ? self.post.bloom_threshold : 1.0;
+    // shared cut leaves what passes its own threshold. With bloom_viro every one leaves its
+    // threshold in the image's alpha instead, for the cut to read
+    bool viro = self.post.bloom_viro;
+    float base = self.post.bloom_threshold > 0.0 || viro ? self.post.bloom_threshold : 1.0;
     int k = 0;
     for (i in 0..r.draws.size) {
         *_SceneDraw d = &r.draws.data[i];
         if (!d.in_view || d.world != world) continue;
         *SceneMaterial m = &self.materials.data[d.material];
-        if (!m.bloom || m.bloom_threshold <= base) continue;
+        if (!m.bloom || (m.bloom_threshold <= base && !viro)) continue;
         while (r.bloom_sub_bufs.size <= k) {
             GpuBuffer b = self.gpu.uniform(null, 16)?;
             List_push(&r.bloom_sub_bufs, b);
@@ -128,13 +134,13 @@ Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world)
             r.bloom_sub_groups.data[r.bloom_sub_groups.size - 1].buffer(0, &r.bloom_sub_bufs.data[r.bloom_sub_bufs.size - 1]);
         }
         float excess = m.bloom_threshold - base;
-        float[4] v = {excess, excess, excess, 0.0};
+        float[4] v = {excess, excess, excess, fmax(m.bloom_threshold, base)};
         r.bloom_sub_bufs.data[k].write(0, &v[0], 16);
         *SceneMesh mesh = &self.meshes.data[d.mesh];
         pass.set_group(0, &r.bloom_group);
         pass.set_group(1, &r.nodes.data[d.node].group);
         pass.set_group(2, &r.bloom_sub_groups.data[k]);
-        pass.draw_indexed(&r.bloom_sub, &mesh.vertices, &mesh.indices, mesh.index_count, _scene_instance_count(self, d.node));
+        pass.draw_indexed(viro ? &r.bloom_mark : &r.bloom_sub, &mesh.vertices, &mesh.indices, mesh.index_count, _scene_instance_count(self, d.node));
         k++;
     }
     pass.end()?;
@@ -215,14 +221,14 @@ Result<int, string> _scene_world_pass(*Scene self, *GpuPass pass, int world, int
         bool mine = d.world == world || (frames_of > 0 && d.frame == frames_of);
         if (!mine || (skip_frames_of > 0 && d.frame == skip_frames_of)) continue;
         if (d.blend && !sky_drawn) {
-            if (sky != null) _scene_sky_draw(&r.sky, pass, sky, pano, r.view_proj, turn, self.sky_intensity, flip, masked);
+            if (sky != null) _scene_sky_draw(&r.sky, pass, sky, pano, r.view_proj, turn, self.sky_intensity, flip, masked, self.sky_as_is);
             sky_drawn = true;
         }
         if (!d.in_view) continue;
         *GpuPipeline p = _scene_pipeline(self, d.key + extra)?;
         _scene_draw(self, pass, d, p);
     }
-    if (!sky_drawn && sky != null) _scene_sky_draw(&r.sky, pass, sky, pano, r.view_proj, turn, self.sky_intensity, flip, masked);
+    if (!sky_drawn && sky != null) _scene_sky_draw(&r.sky, pass, sky, pano, r.view_proj, turn, self.sky_intensity, flip, masked, self.sky_as_is);
     return Ok<int, string>(0);
 }
 

@@ -282,6 +282,16 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
     List_clear(&r.portals);
     _scene_collect(self, 0, 1.0, 0, 0);
     _scene_portal_crossing(self);
+    if (self.opaque_far_first) {
+        // near to far draws less, and only surfaces without a depth test show the difference
+        bool layered = false;
+        for (i in 0..r.draws.size) {
+            if (!r.draws.data[i].blend && scene_key_skips_depth_test(r.draws.data[i].key)) layered = true;
+        }
+        for (i in 0..r.draws.size) {
+            if (layered && !r.draws.data[i].blend) r.draws.data[i].depth = -r.draws.data[i].depth;
+        }
+    }
     if (r.draws.size > 1) sort<_SceneDraw>(r.draws.data, r.draws.size, _scene_draw_order);
 
     Vec3 ambient;

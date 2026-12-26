@@ -1,7 +1,9 @@
 // The material options ViroReact's materials take: blend_as_solid (a blended or faded
 // surface still writes depth and casts shadows), cull_front, a sampler for one texture slot,
 // mix_vertex_color, node shadow masks, shadows placed by the light, and SCENE_PBR_VIRO
-// keeping its response under a modifier that changes nothing.
+// keeping its response under a modifier that changes nothing. Then the frame's options: a
+// sky shown as it is, opaque surfaces far to near, ViroReact's bloom cut and effects before
+// tone mapping.
 import <io>;
 import <mem>;
 import <libc>;
@@ -191,6 +193,62 @@ Result<int, string> run() {
     scene.light(sl).shadow_far = 20.0;
     scene.light(sl).position = Vec3{30.0, 0.0, 5.0};
     check("outside its box is lit", red_at(&scene, &target, px)? > 0.8);
+    scene.remove(wall);
+    scene.remove(caster);
+    scene.light(sl).enabled = false;
+
+    // the near one of two opaque quads without a depth test
+    int nearer = flat(&scene, Vec4{1.0, 0.0, 0.0, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    int farther = flat(&scene, Vec4{0.0, 0.0, 1.0, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    scene.material(nearer).skip_depth_test = true;
+    scene.material(farther).skip_depth_test = true;
+    int na = scene.add_object(0, quad, nearer);
+    int fa = scene.add_object(0, quad, farther);
+    scene.node(fa).position = Vec3{0.0, 0.0, -1.0};
+    expect("the last drawn is the farthest", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 1.0});
+    scene.opaque_far_first = true;
+    expect("opaque_far_first", shot(&scene, &target, px, 16, 16)?, Vec3{1.0, 0.0, 0.0});
+    scene.remove(na);
+    scene.remove(fa);
+
+    // a half gray sky under Hable's curve, alone and under a half transparent black quad
+    uint8[4] gray = {128, 128, 128, 255};
+    GpuTexture sky = gpu.image_with(1, 1, &gray[0], &lin)?;
+    defer sky.release();
+    scene.set_sky_360(&sky);
+    scene.post.tone_mapping = SCENE_TONE_HABLE;
+    check("the sky is tone mapped", shot(&scene, &target, px, 16, 16)?.x < 0.45);
+    scene.sky_as_is = true;
+    expect("sky_as_is", shot(&scene, &target, px, 16, 16)?, Vec3{0.502, 0.502, 0.502});
+    int over = scene.add_object(0, quad, flat(&scene, Vec4{0.0, 0.0, 0.0, 1.0}, SCENE_ALPHA_OPAQUE, 0));
+    expect("a surface over it", shot(&scene, &target, px, 16, 16)?, Vec3{0.0, 0.0, 0.0});
+    scene.remove(over);
+    scene.set_skybox(null);
+    scene.post.tone_mapping = SCENE_TONE_NONE;
+
+    // a color just past the threshold blooms whole
+    int glow = flat(&scene, Vec4{0.6, 0.6, 0.6, 1.0}, SCENE_ALPHA_OPAQUE, 0);
+    scene.material(glow).bloom = true;
+    scene.material(glow).bloom_threshold = 0.5;
+    int lamp = scene.add_object(0, quad, glow);
+    scene.post.bloom = true;
+    scene.post.bloom_marked_only = true;
+    scene.post.bloom_threshold = 0.5;
+    scene.post.bloom_passes = 2;
+    check("the excess blooms", near3(shot(&scene, &target, px, 16, 16)?, Vec3{0.7, 0.7, 0.7}));
+    scene.post.bloom_viro = true;
+    check("bloom_viro: all of it", near3(shot(&scene, &target, px, 16, 16)?, Vec3{1.2, 1.2, 1.2}));
+    scene.material(glow).bloom_threshold = 0.7;
+    expect("under the material's own threshold", shot(&scene, &target, px, 16, 16)?, Vec3{0.6, 0.6, 0.6});
+    scene.post.bloom = false;
+
+    // inverted before the curve: 1 - 0.6, then c / (1 + c)
+    scene.post.tone_mapping = SCENE_TONE_REINHARD;
+    scene.post.effects[0] = SCENE_EFFECT_INVERTED;
+    expect("an effect on the finished image", shot(&scene, &target, px, 16, 16)?, Vec3{0.625, 0.625, 0.625});
+    scene.post.effects_hdr = true;
+    expect("effects_hdr", shot(&scene, &target, px, 16, 16)?, Vec3{0.2857, 0.2857, 0.2857});
+    scene.remove(lamp);
     return Ok<int, string>(0);
 }
 

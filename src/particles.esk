@@ -128,7 +128,7 @@ struct _SceneParticle {
 // fixed_to_emitter, the particles); draw is the node drawing them, material its material.
 // The fields are ViroReact's ViroParticleEmitter props in seconds:
 // - duration, loop, delay: one emission cycle lasts duration; loop starts the next; delay
-//   waits before the first.
+//   waits before the first, and before every one with delay_each_loop (as ViroReact).
 // - run: emitting; turned off, the particles alive keep moving. paused freezes everything.
 // - fixed_to_emitter: particles move with the node after they spawn (else they stay
 //   where they were born).
@@ -149,6 +149,7 @@ struct SceneParticleEmitter {
     double duration;
     bool loop;
     double delay;
+    bool delay_each_loop;
     bool run;
     bool paused;
     bool fixed_to_emitter;
@@ -470,7 +471,12 @@ Result<int, string> SceneParticleEmitter_update(*SceneParticleEmitter self, *Sce
     if (!delayed) {
         self._passed = now - self._cycle_start;
         self._passed_distance = (double)(here - self._start_pos).length();
-        if (self._passed > self.duration && self.loop && self.run) _sp_restart(self, now);
+        if (self._passed > self.duration && self.loop && self.run) {
+            double wait = self.delay_each_loop ? self.delay : 0.0;
+            _sp_restart(self, now + wait);
+            self._delay_until = now + wait;
+            delayed = wait > 0.0;
+        }
     }
     // age, then drop the dead
     int w = 0;

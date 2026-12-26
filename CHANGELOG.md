@@ -14,6 +14,9 @@ All notable changes to this package are documented here. The format follows
 - `scene_material_draw_key`, `scene_key_culls_front`.
 - `SceneNode.shadow_mask`: the lights a node casts shadows from.
 - `SceneLight.shadow_from_light` (a directional light's shadow box starts at its position) and `shadow_bias_range` (the bias as a share of the depth range).
+- `Scene.sky_as_is`: the sky left out of the tone mapping. `Scene.opaque_far_first`: opaque surfaces with no depth test drawn far to near.
+- `ScenePost.bloom_viro`, ViroReact's bloom cut and blur, and `effects_hdr`, the effects before tone mapping.
+- `SceneParticleEmitter.delay_each_loop`.
 - `Scene.modifier_light_unit`: what a lighting modifier reads as `_light.intensity`.
 
 ### Changed

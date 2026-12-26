@@ -187,6 +187,7 @@ void Scene_release(*Scene self) {
         r.bloom_buf.release();
         r.bloom_group.release();
         r.bloom_sub.release();
+        r.bloom_mark.release();
         r.bloom_sub_layout.release();
         r.bloom_made = false;
     }

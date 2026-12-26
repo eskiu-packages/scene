@@ -83,6 +83,9 @@ lights brighter than 1 are what glow.
 
 ## Effects
 
+`bloom_viro` blooms as ViroReact: a color past the threshold (0 is then a threshold) blooms
+whole, not only what it has over it, with a narrower blur (use it with `bloom_passes` 2).
+
 `scene.post.effects` lists up to eight post-process effects, applied in order to the image
 as it is displayed (tone mapped, and sRGB-encoded when `gamma` is on), with ViroReact's
 `postProcessEffects` formulas:
@@ -108,6 +111,9 @@ scene.post.effects[0] = SCENE_EFFECT_SEPIA;
 scene.post.effects[1] = scene_effect_named("pixelated");
 ```
 
+With `effects_hdr` they run on the linear image before tone mapping, as in ViroReact's native
+renderer: color effects give other colors, `SCENE_EFFECT_FXAA` is not meant for it.
+
 `scene_effect_named` maps ViroReact's names. The effects are composed into the tone
 mapping pass, one shader per list, so they add no render pass.
 
@@ -130,6 +136,9 @@ scene.set_skybox(&ibl.environment);   // radiance by world direction
 scene.set_ibl(&ibl);                  // PBR materials take their ambient light from it
 scene.sky_intensity = 1.0;
 ```
+
+`Scene.sky_as_is` shows the sky with its own colors: the tone mapping leaves it out, also where
+a transparent surface lets it through (ViroReact's backgrounds).
 
 `Scene_set_skybox` takes any cube texture sampled by world direction: a camera looking down
 -Z sees its -Z face. `Scene_set_skybox_faces(&faces[0])` takes six square `Bitmap`s in the

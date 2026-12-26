@@ -45,7 +45,11 @@ const int SCENE_TONE_HABLE_LUMINANCE = 4;
 //   horizontal and vertical blur pairs at half size (0 is 4; more spreads wider).
 //   bloom_marked_only blooms only the materials marked for it (SceneMaterial.bloom), as
 //   ViroReact: with none of them in view nothing blooms, instead of the whole image.
-// - effects: SCENE_EFFECT_* in order. time (seconds, set each frame) drives the swirl, and
+//   bloom_viro blooms as ViroReact does: a color past the threshold (which may then be 0)
+//   whole and not only what it has over it, blurred with a 5 tap kernel of sigma 1
+//   (ViroReact runs 2 bloom_passes).
+// - effects: SCENE_EFFECT_* in order, on the finished image, or with effects_hdr on the
+//   linear one before tone mapping, as ViroReact's native renderer. time (seconds, set each frame) drives the swirl, and
 //   window (left, bottom, right, top in 0..1 from the bottom left; all 0 is the whole
 //   image) is where the swirl and the zoom happen, as ViroReact's window mask.
 // - gamma22 encodes with a power of 1/2.2 instead of the sRGB curve (ViroReact's software
@@ -63,7 +67,9 @@ struct ScenePost {
     float bloom_strength;
     int bloom_passes;
     bool bloom_marked_only;
+    bool bloom_viro;
     int[8] effects;
+    bool effects_hdr;
     float time;
     Vec4 window;
     bool gamma22;
@@ -181,11 +187,17 @@ string _scene_post_wgsl =
     "@fragment fn fs_bright(v: V) -> @location(0) vec4<f32> {\n"
     "    let c = textureSample(src, samp, v.uv).rgb;\n"
     "    let lum = dot(c, vec3<f32>(0.2126, 0.7152, 0.0722));\n"
+    // ViroReact's cut: all of it past the threshold, which the marked image has in its alpha
+    "    if (post.a.y > 0.5) {\n"
+    "        let thr = select(post.a.x, textureSample(src, samp, v.uv).a, post.a.z > 0.5);\n"
+    "        return vec4<f32>(select(vec3<f32>(0.0), c, lum > thr), 1.0);\n"
+    "    }\n"
     "    let w = max(lum - post.a.x, 0.0) / max(lum, 1e-4);\n"
     "    return vec4<f32>(c * w, 1.0);\n"
     "}\n"
     "@fragment fn fs_blur(v: V) -> @location(0) vec4<f32> {\n"
     "    var w = array<f32, 5>(0.227027, 0.1945946, 0.1216216, 0.054054, 0.016216);\n"
+    "    if (post.a.z > 0.5) { w = array<f32, 5>(0.387738, 0.24477, 0.061361, 0.0, 0.0); }\n"
     "    var c = textureSample(src, samp, v.uv).rgb * w[0];\n"
     "    for (var i = 1; i < 5; i++) {\n"
     "        let o = post.a.xy * f32(i);\n"
@@ -204,8 +216,12 @@ string _scene_post_wgsl =
     "fn linear(c: vec3<f32>) -> vec3<f32> {\n"
     "    return select(pow((c + 0.055) / 1.055, vec3<f32>(2.4)), c / 12.92, c <= vec3<f32>(0.04045));\n"
     "}\n"
-    "fn tone(uv: vec2<f32>) -> vec3<f32> {\n"
-    "    let c = textureSampleLevel(src, samp, uv, 0.0).rgb + textureSampleLevel(bloom_tex, samp, uv, 0.0).rgb * post.a.w;\n"
+    "fn raw(uv: vec2<f32>) -> vec3<f32> {\n"
+    "    return textureSampleLevel(src, samp, uv, 0.0).rgb + textureSampleLevel(bloom_tex, samp, uv, 0.0).rgb * post.a.w;\n"
+    "}\n"
+    // an alpha past 1 is the part of the pixel that is shown as it is (Scene.sky_as_is)
+    "fn tone(c: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {\n"
+    "    let kept = clamp(textureSampleLevel(src, samp, uv, 0.0).a - 1.0, 0.0, 1.0);\n"
     "    let h = c * exp2(post.a.y);\n"
     "    var m = h;\n"
     "    let op = u32(post.a.x + 0.5);\n"
@@ -217,16 +233,21 @@ string _scene_post_wgsl =
     "        let hl = max(hable(vec3<f32>(l)).x, 0.0) / max(l, 1e-6);\n"
     "        m = clamp(h * hl / hable(vec3<f32>(post.a.z)), vec3<f32>(0.0), vec3<f32>(1.0));\n"
     "    }\n"
-    "    return m;\n"
+    "    return mix(m, c, kept);\n"
     "}\n"
-    // what the viewer sees at uv (top-left origin): encoded when gamma is on, whatever the target
-    "fn fx0(uv: vec2<f32>) -> vec3<f32> {\n"
-    "    let m = tone(uv);\n"
+    // a linear color as the viewer sees it: encoded when gamma is on, whatever the target
+    "fn shown(c: vec3<f32>, uv: vec2<f32>) -> vec3<f32> {\n"
+    "    let m = tone(c, uv);\n"
     "    if (post.b.x > 0.5 || post.b.y > 0.5) {\n"
     "        if (post.b.z > 0.5) { return pow(clamp(m, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2)); }\n"
     "        return srgb(m);\n"
     "    }\n"
     "    return m;\n"
+    "}\n"
+    // the image the effects start from, at uv (top-left origin)
+    "fn fx0(uv: vec2<f32>) -> vec3<f32> {\n"
+    "    if (post.b.w > 0.5) { return raw(uv); }\n"
+    "    return shown(raw(uv), uv);\n"
     "}\n"
     "fn glmod(a: f32, b: f32) -> f32 { return a - b * floor(a / b); }\n";
 
@@ -354,7 +375,8 @@ void _scene_post_shader(*int effects, *String out) {
         body.free();
         prev.free();
     }
-    out.appendf("@fragment fn fs_tone(v: V) -> @location(0) vec4<f32> {\n    var e = fx%d(v.uv);\n", n);
+    out.appendf("@fragment fn fs_tone(v: V) -> @location(0) vec4<f32> {\n    var e = fx%d(v.uv);\n"
+        "    if (post.b.w > 0.5) { e = shown(e, v.uv); }\n", n);
     // the camera picture behind the scene, as shown: the scene is over it as premultiplied
     // color (opaque covers it, blended mixes, additive glows on it)
     out.append("    if (post.c.w > 0.5) {\n"
@@ -497,12 +519,13 @@ Result<int, string> _scene_post_run(*_ScenePostGpu self, *GpuEncoder enc, *GpuTe
         }
         // the marked materials' image when some are (selective bloom), else the whole frame
         self.g_bright.texture(1, bloom_from != null ? bloom_from : hdr);
-        float thr = p.bloom_threshold > 0.0 ? p.bloom_threshold : 1.0;
-        float[8] ub = {thr, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        float thr = p.bloom_threshold > 0.0 || p.bloom_viro ? p.bloom_threshold : 1.0;
+        float viro = p.bloom_viro ? 1.0 : 0.0;
+        float[8] ub = {thr, viro, bloom_from != null ? 1.0 : 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
         self.u_bright.write(0, &ub, 32);
-        float[8] uh = {1.0 / (float)w, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        float[8] uh = {1.0 / (float)w, 0.0, viro, 0.0, 0.0, 0.0, 0.0, 0.0};
         self.u_h.write(0, &uh, 32);
-        float[8] uv = {0.0, 1.0 / (float)h, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0};
+        float[8] uv = {0.0, 1.0 / (float)h, viro, 0.0, 0.0, 0.0, 0.0, 0.0};
         self.u_v.write(0, &uv, 32);
         GpuPass bp = enc.pass(self.a.view, GpuColor{0.0, 0.0, 0.0, 1.0}, null);
         bp.set_group(0, &self.g_bright);
@@ -531,7 +554,7 @@ Result<int, string> _scene_post_run(*_ScenePostGpu self, *GpuEncoder enc, *GpuTe
     Vec4 win = p.window;
     if (win.x == 0.0 && win.y == 0.0 && win.z == 0.0 && win.w == 0.0) win = Vec4{0.0, 0.0, 1.0, 1.0};
     float[20] ut = {(float)p.tone_mapping, p.exposure, white, strength, encode ? 1.0 : 0.0, srgb_target ? 1.0 : 0.0,
-        p.gamma22 ? 1.0 : 0.0, 0.0, (float)hdr.width, (float)hdr.height, p.time * 2.0, background != null ? 1.0 : 0.0, win.x, win.y,
+        p.gamma22 ? 1.0 : 0.0, p.effects_hdr ? 1.0 : 0.0, (float)hdr.width, (float)hdr.height, p.time * 2.0, background != null ? 1.0 : 0.0, win.x, win.y,
         win.z, win.w, p.backdrop.x, p.backdrop.y, p.backdrop.z, p.backdrop.w};
     self.u_tone.write(0, &ut, 80);
     *GpuPipeline tone = _scene_post_tone_pipe(self, format, &p.effects[0])?;
