@@ -536,6 +536,15 @@ void ScenePhysicsWorld_set_shape(*ScenePhysicsWorld self, *Scene scene, int id, 
     _ph_wake_around(self, id);
 }
 
+// Gives a dynamic body its moments of inertia about its own axes, in place of the ones its shape
+// and mass make (until it gets another shape); a zero keeps it from turning about that axis.
+void ScenePhysicsWorld_set_inertia(*ScenePhysicsWorld self, int id, Vec3 inertia) {
+    *ScenePhysicsBody b = ScenePhysicsWorld_body(self, id);
+    if (b == null || b._inv_mass == 0.0) return;
+    b._inv_inertia_local = _ph_diag(Vec3{inertia.x > 0.0 ? 1.0 / inertia.x : 0.0, inertia.y > 0.0 ? 1.0 / inertia.y : 0.0,
+        inertia.z > 0.0 ? 1.0 / inertia.z : 0.0});
+}
+
 // Takes the node's current transform into the body (after moving a dynamic body's node by
 // hand), and wakes it.
 void ScenePhysicsWorld_refresh(*ScenePhysicsWorld self, *Scene scene, int id) {
