@@ -94,7 +94,7 @@ back-face culling and lights back faces with the flipped normal.
 (`SCENE_FILTER_LINEAR`, `_NEAREST`, for pixel art) and `mip_filter` whether mipmap levels
 blend (ViroReact's `wrapS`, `wrapT`, `magnificationFilter`, `minificationFilter` and
 `mipFilter`). They apply to all of the material's textures; a glTF material takes its base
-color texture's sampler. A slot of `samplers` with `own` set gives that texture a sampler of
+color texture's, and each of its other textures its own. A slot of `samplers` with `own` set gives that texture a sampler of
 its own, with separate filters when magnified and minified:
 
 ```eskiu

@@ -436,6 +436,9 @@ struct Scene {
     bool sky_flip;
     // the sky is shown as it is, not tone mapped (portals' skies too), as ViroReact's
     bool sky_as_is;
+    // physically based materials are lit as Blinn ones and take nothing from the environment
+    // (ViroReact's pbrEnabled off)
+    bool no_pbr;
     // opaque surfaces with no depth test are drawn far to near, the nearest on top, as
     // ViroReact draws them (they go near to far otherwise)
     bool opaque_far_first;

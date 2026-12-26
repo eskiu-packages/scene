@@ -519,6 +519,7 @@ void _scene_collect(*Scene self, int id, float parent_opacity, int world, int fr
         d.mesh = n.mesh;
         d.material = n.material > 0 && n.material < self.materials.size ? n.material : 0;
         d.key = scene_material_draw_key(&self.materials.data[d.material], opacity);
+        if (self.no_pbr && (d.key % 8 == SCENE_PBR || d.key % 8 == SCENE_PBR_VIRO)) d.key += SCENE_BLINN - d.key % 8;
         d.blend = scene_key_blended(d.key);
         d.solid = !d.blend || (self.materials.data[d.material].blend_as_solid && !scene_key_shadow_catcher(d.key));
         d.opacity = opacity;

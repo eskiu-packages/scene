@@ -285,12 +285,15 @@ void _scene_gltf_node(*Scene self, *Gltf g, *SceneGltf out, int gi, int parent, 
     for (c in 0..gn.children.size) _scene_gltf_node(self, g, out, gn.children.data[c], id, default_mat);
 }
 
-// The sampler of glTF texture tex as the material's wrap and filters (one sampler serves
-// all of a material's textures here: the base color texture's).
-void _scene_gltf_sampler(*Gltf g, int tex, *SceneMaterial m) {
-    if (tex < 0 || tex >= g.textures.size) return;
+// The sampler of glTF texture tex, repeated and smooth when the file gives it none; own is
+// false without a texture.
+SceneTextureSampler _scene_gltf_sampler(*Gltf g, int tex) {
+    SceneTextureSampler o = SceneTextureSampler{wrap_s: SCENE_WRAP_REPEAT, wrap_t: SCENE_WRAP_REPEAT,
+        filter: SCENE_FILTER_LINEAR, min_filter: SCENE_FILTER_LINEAR, mip_filter: SCENE_FILTER_LINEAR};
+    if (tex < 0 || tex >= g.textures.size) return o;
+    o.own = true;
     int s = g.textures.data[tex].sampler;
-    if (s < 0 || s >= g.samplers.size) return;
+    if (s < 0 || s >= g.samplers.size) return o;
     *GltfSampler gs = &g.samplers.data[s];
     int[2] wraps = {gs.wrap_s, gs.wrap_t};
     int[2] modes;
@@ -299,12 +302,33 @@ void _scene_gltf_sampler(*Gltf g, int tex, *SceneMaterial m) {
         if (wraps[i] == 33071) modes[i] = SCENE_WRAP_CLAMP;
         if (wraps[i] == 33648) modes[i] = SCENE_WRAP_MIRROR;
     }
-    m.wrap_s = modes[0];
-    m.wrap_t = modes[1];
-    if (gs.mag_filter == 9728) m.filter = SCENE_FILTER_NEAREST;
+    o.wrap_s = modes[0];
+    o.wrap_t = modes[1];
+    if (gs.mag_filter == 9728) o.filter = SCENE_FILTER_NEAREST;
+    // the even ones minify by the nearest texel
+    if (gs.min_filter == 9728 || gs.min_filter == 9984 || gs.min_filter == 9986) o.min_filter = SCENE_FILTER_NEAREST;
     // NEAREST and LINEAR minification use no mipmaps; the *_MIPMAP_NEAREST ones pick the
     // nearest level
-    if (gs.min_filter == 9728 || gs.min_filter == 9729 || gs.min_filter == 9984 || gs.min_filter == 9985) m.mip_filter = SCENE_FILTER_NEAREST;
+    if (gs.min_filter == 9728 || gs.min_filter == 9729 || gs.min_filter == 9984 || gs.min_filter == 9985) o.mip_filter = SCENE_FILTER_NEAREST;
+    return o;
+}
+
+// A glTF material's samplers: the base color texture's for the material, and its own for each
+// texture that has another.
+void _scene_gltf_samplers(*Gltf g, *GltfMaterial gm, *SceneMaterial m) {
+    SceneTextureSampler base = _scene_gltf_sampler(g, gm.base_color_texture.texture);
+    m.wrap_s = base.wrap_s;
+    m.wrap_t = base.wrap_t;
+    m.filter = base.filter;
+    m.mip_filter = base.mip_filter;
+    int[6] tex = {gm.base_color_texture.texture, -1, gm.normal_texture.texture, gm.emissive_texture.texture,
+        gm.metallic_roughness_texture.texture, gm.occlusion_texture.texture};
+    for (k in 0..6) {
+        SceneTextureSampler s = _scene_gltf_sampler(g, tex[k]);
+        bool same = s.wrap_s == base.wrap_s && s.wrap_t == base.wrap_t && s.filter == base.filter &&
+            s.min_filter == base.filter && s.mip_filter == base.mip_filter;
+        if (s.own && !same) m.samplers[k] = s;
+    }
 }
 
 // Adds a glTF model (from gltf_load, `<gpu/gltf>`, or obj_load) under parent: its images
@@ -334,7 +358,7 @@ Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
         m.occlusion_texture = _scene_gltf_texture(self, g, &out, gm.occlusion_texture.texture, false);
         m.occlusion_strength = gm.occlusion_texture.scale;
         m.emissive_texture = _scene_gltf_texture(self, g, &out, gm.emissive_texture.texture, true);
-        _scene_gltf_sampler(g, gm.base_color_texture.texture, &m);
+        _scene_gltf_samplers(g, gm, &m);
         _scene_gltf_material_sync(&m, gm);
         List_push(&out.materials, Scene_add_material(self, m));
     }

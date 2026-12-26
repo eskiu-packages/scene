@@ -17,11 +17,13 @@ All notable changes to this package are documented here. The format follows
 - `Scene.sky_as_is`: the sky left out of the tone mapping. `Scene.opaque_far_first`: opaque surfaces with no depth test drawn far to near.
 - `ScenePost.bloom_viro`, ViroReact's bloom cut and blur, and `effects_hdr`, the effects before tone mapping.
 - `SceneParticleEmitter.delay_each_loop`.
+- `Scene.no_pbr`: physically based materials lit as Blinn ones.
 - `Scene.modifier_light_unit`: what a lighting modifier reads as `_light.intensity`.
 
 ### Changed
 
 - Up to 8 lights cast shadows (4).
+- Each texture of a glTF material uses its own sampler, minification filter included, instead of the base color texture's.
 - `SCENE_PBR_VIRO` follows virocore more closely: roughness is at least 0.06, the constant ambient adds to an environment, and a material with a shader modifier keeps the model instead of falling back to `SCENE_PBR`.
 
 ## [0.4.0] - 2026-12-25
