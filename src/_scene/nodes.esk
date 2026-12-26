@@ -13,6 +13,7 @@ int _scene_new_node(*Scene self, int parent, string name) {
     n.casts_shadows = true;
     n.receives_shadows = true;
     n.light_mask = 1;
+    n.shadow_mask = 0xFFFFFFFF;
     n.opacity = 1.0;
     n.world = mat4_identity();
     List_push(&self.nodes, n);
@@ -42,6 +43,7 @@ Result<int, string> _scene_renderer_make(*Scene s) {
     r.mat_layout.uniform(0, WGPUShaderStage_Fragment);
     r.mat_layout.sampler(1, WGPUShaderStage_Fragment, WGPUSamplerBindingType_Filtering);
     for (i in 2..8) r.mat_layout.texture((uint32)i, WGPUShaderStage_Fragment, WGPUTextureSampleType_Float);
+    for (i in 8..13) r.mat_layout.sampler((uint32)i, WGPUShaderStage_Fragment, WGPUSamplerBindingType_Filtering);
     r.shadow_layout = g.bind_layout();
     r.shadow_layout.uniform(0, WGPUShaderStage_Vertex);
 
@@ -104,6 +106,7 @@ Result<Scene, string> Gpu_scene(*Gpu self) {
     s.semantic_transform = mat4_identity();
     s.post.gamma = true;
     s.shadow_size = 2048;
+    s.modifier_light_unit = 1.0;
     _scene_new_node(&s, -1, "root");
     SceneMesh none;
     List_push(&s.meshes, none);

@@ -37,8 +37,11 @@ Result<int, string> _scene_lights(*Scene self, *Vec3 ambient) {
     return Ok<int, string>(shadows);
 }
 
-Mat4 _scene_shadow_matrix(*Scene self, *_SceneLightRec rec, *float texel_world) {
+// The view a light's shadow map is drawn with, a texel's size on what it lights and the
+// depth range of its box in meters.
+Mat4 _scene_shadow_matrix(*Scene self, *_SceneLightRec rec, *float texel_world, *float depth) {
     *SceneLight l = &self.lights.data[rec.light];
+    *depth = l.shadow_far - l.shadow_near;
     if (l.type == SCENE_LIGHT_SPOT) {
         // ViroReact's spot shadow: a square perspective frustum from the light down its
         // direction, as wide as the outer cone, from shadow_near to shadow_far
@@ -57,6 +60,15 @@ Mat4 _scene_shadow_matrix(*Scene self, *_SceneLightRec rec, *float texel_world) 
     }
     Vec3 c = l.shadow_center;
     float radius = l.shadow_radius;
+    if (l.shadow_from_light) {
+        float half = radius > 0.0 ? radius : 10.0;
+        float far = l.shadow_far > l.shadow_near ? l.shadow_far : l.shadow_near + 20.0;
+        *depth = far - l.shadow_near;
+        Vec3 ld = rec.dir;
+        Vec3 lup = ld.y > 0.99 || ld.y < -0.99 ? Vec3{0.0, 0.0, 1.0} : Vec3{0.0, 1.0, 0.0};
+        *texel_world = half * 2.0 / (float)(self.shadow_size > 0 ? self.shadow_size : (uint32)2048);
+        return mat4_ortho(-half, half, -half, half, l.shadow_near, far) * mat4_look_at(rec.pos, rec.pos + ld, lup);
+    }
     if (radius <= 0.0) {
         *_SceneRenderer r = &self._r;
         Vec3 lo = Vec3{1e30, 1e30, 1e30};
@@ -87,6 +99,7 @@ Mat4 _scene_shadow_matrix(*Scene self, *_SceneLightRec rec, *float texel_world) 
     Mat4 proj = mat4_ortho(-radius, radius, -radius, radius, 0.0, radius * 4.0);
     uint32 size = self.shadow_size > 0 ? self.shadow_size : (uint32)2048;
     *texel_world = radius * 2.0 / (float)size;
+    *depth = radius * 4.0;
     return proj * view;
 }
 
@@ -276,7 +289,7 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
     bool any_caster = false;
     for (i in 0..r.draws.size) {
         *_SceneDraw d = &r.draws.data[i];
-        if (!d.blend && self.nodes.data[d.node].casts_shadows) any_caster = true;
+        if (d.solid && self.nodes.data[d.node].casts_shadows) any_caster = true;
     }
     if (!any_caster) shadows = 0;
     if (prof) {
@@ -317,8 +330,14 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
         for (k in 20..36) o[k] = 0.0;
         if (shadows > 0 && rec.layer >= 0) {
             float texel = 0.0;
-            Mat4 vp = _scene_shadow_matrix(self, rec, &texel);
+            float depth = 1.0;
+            Mat4 vp = _scene_shadow_matrix(self, rec, &texel, &depth);
             o[19] = l.shadow_normal_bias * texel;
+            if (l.shadow_bias_range) {
+                float share = l.shadow_bias > 0.0 ? l.shadow_bias : 0.0;
+                // below zero: divided by the perspective's w in the shader
+                o[15] = l.type == SCENE_LIGHT_SPOT ? -share : share * (l.shadow_far - l.shadow_near) / depth;
+            }
             for (k in 0..16) o[20 + k] = vp.m[k];
             float[20] pv;
             for (k in 0..16) pv[k] = vp.m[k];
@@ -341,7 +360,7 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
     fu[20] = r.forward.x;
     fu[21] = r.forward.y;
     fu[22] = r.forward.z;
-    fu[23] = 0.0;
+    fu[23] = self.modifier_light_unit;
     fu[24] = ambient.x;
     fu[25] = ambient.y;
     fu[26] = ambient.z;
@@ -406,9 +425,13 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
     for (k in 0..shadows) {
         GpuPassOptions so = GpuPassOptions{depth_view: &r.shadow_views.data[k]};
         GpuPass sp = enc.pass_with(null, &so);
+        uint32 mask = 0;
+        for (j in 0..r.recs.size) {
+            if (r.recs.data[j].layer == k) mask = r.recs.data[j].mask;
+        }
         for (i in 0..r.draws.size) {
             *_SceneDraw d = &r.draws.data[i];
-            if (d.blend || !self.nodes.data[d.node].casts_shadows) continue;
+            if (!d.solid || !self.nodes.data[d.node].casts_shadows || (self.nodes.data[d.node].shadow_mask & mask) == 0) continue;
             *SceneMesh mesh = &self.meshes.data[d.mesh];
             sp.set_group(0, &r.shadow_groups.data[k]);
             sp.set_group(1, &r.nodes.data[d.node].group);

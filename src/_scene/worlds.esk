@@ -99,7 +99,7 @@ Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world)
     GpuPass pass = enc.pass_with(ms ? r.ms_bloom.view : r.bloom_src.view, &o);
     for (i in 0..r.draws.size) {
         *_SceneDraw d = &r.draws.data[i];
-        if (!d.in_view || d.world != world || d.blend || self.materials.data[d.material].bloom) continue;
+        if (!d.in_view || d.world != world || !d.solid || self.materials.data[d.material].bloom) continue;
         *SceneMesh mesh = &self.meshes.data[d.mesh];
         pass.set_group(0, &r.bloom_group);
         pass.set_group(1, &r.nodes.data[d.node].group);

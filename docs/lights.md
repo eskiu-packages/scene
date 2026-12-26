@@ -53,12 +53,15 @@ world space.
 
 ## Shadows
 
-Directional lights with `casts_shadows` (up to `SCENE_MAX_SHADOWS`, 4) each get a layer of
+Directional lights with `casts_shadows` (up to `SCENE_MAX_SHADOWS`, 8) each get a layer of
 a Depth32Float shadow map array of `Scene.shadow_size` texels square (2048 by default). The
 light sees an orthographic box: the cube around every visible node's bounds, or the cube of
 half-size `shadow_radius` around `shadow_center` when that is set (better for large or
-changing scenes). Opaque and masked nodes with `casts_shadows` are drawn into it; blended
-ones are not.
+changing scenes). With `shadow_from_light` the box starts at the light's position instead and
+looks along its direction, `shadow_radius` (10 when 0) to each side and from `shadow_near` to
+`shadow_far`, as ViroReact places it. Opaque and masked nodes with `casts_shadows` are drawn
+into it; blended ones only with `SceneMaterial.blend_as_solid`. A node's `shadow_mask` keeps
+it out of the maps of lights whose `influence` shares no bit with it.
 
 The shading moves each point `shadow_normal_bias` texels along its normal (1.5), subtracts
 `shadow_bias` from its depth in the light's box (0.002), and averages a 3 x 3 grid of
@@ -71,5 +74,7 @@ Spot lights with `casts_shadows` take a layer too, as in ViroReact: their light 
 square perspective view from its position down its direction, as wide as its outer cone,
 from `shadow_near` (0.1) to `shadow_far` (20), ViroReact's `shadowNearZ` and `shadowFarZ`.
 `shadow_bias` is then in that view's depth, which is not linear, and the normal offset is
-sized for a texel halfway down the attenuation range. Point lights cast no shadows, as in
+sized for a texel halfway down the attenuation range. `shadow_bias_range` takes `shadow_bias`
+as a share of the depth from `shadow_near` to `shadow_far` for both kinds of light
+(ViroReact's `shadowBias`, 0.005). Point lights cast no shadows, as in
 ViroReact.

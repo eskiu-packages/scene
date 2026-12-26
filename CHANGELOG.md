@@ -10,6 +10,16 @@ All notable changes to this package are documented here. The format follows
 
 - `ScenePhysicsWorld.multiply_materials`: friction and restitution combined as Bullet does (plain products, any speed bounces); `sleep_linear` and `sleep_angular`, the speeds under which a body goes to sleep.
 - `SceneMesh.fits_sphere`: a body shape fitted to the mesh is a sphere.
+- `SceneMaterial.blend_as_solid`: a blended or faded surface still writes depth, casts shadows and hides bloom; `cull_front`; `samplers`, a sampler for one texture slot; `mix_vertex_color`, the vertex color laid over the texture by its alpha.
+- `scene_material_draw_key`, `scene_key_culls_front`.
+- `SceneNode.shadow_mask`: the lights a node casts shadows from.
+- `SceneLight.shadow_from_light` (a directional light's shadow box starts at its position) and `shadow_bias_range` (the bias as a share of the depth range).
+- `Scene.modifier_light_unit`: what a lighting modifier reads as `_light.intensity`.
+
+### Changed
+
+- Up to 8 lights cast shadows (4).
+- `SCENE_PBR_VIRO` follows virocore more closely: roughness is at least 0.06, the constant ambient adds to an environment, and a material with a shader modifier keeps the model instead of falling back to `SCENE_PBR`.
 
 ## [0.4.0] - 2026-12-25
 

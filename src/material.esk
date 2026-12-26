@@ -36,8 +36,8 @@ const int SCENE_PBR = 4;
 // ViroReact's physically based model as virocore computes it: omni and spot lights are
 // physical (intensity x 1000 / pi, the scene's intensities being ViroReact's lumens / 1000,
 // falling off with the inverse square of the distance, windowed smoothly to attenuation_end),
-// directional ones are not; Schlick-GGX geometry; the constant ambient lights only what is not
-// metal.
+// directional ones are not; Schlick-GGX geometry; roughness is at least 0.06; the constant
+// ambient lights only what is not metal without an environment, and adds to it with one.
 const int SCENE_PBR_VIRO = 5;
 
 // Alpha modes (SceneMaterial.alpha_mode): the surface is opaque (alpha ignored), cut out
@@ -141,6 +141,31 @@ struct SceneMaterial {
     // the luminance where this material starts to bloom (0: post.bloom_threshold); above
     // post.bloom_threshold, which is then the lowest of the marked materials' thresholds
     float bloom_threshold;
+    // draws only the faces turned away from the camera (ViroReact's cullMode Front);
+    // double_sided draws both whatever this says
+    bool cull_front;
+    // blended, or faded by its node's opacity, it is still a solid thing: it writes depth
+    // (unless skip_depth_write), casts shadows and hides the bloom behind it, as ViroReact's
+    // materials do. Where its alpha is 0 it writes nothing
+    bool blend_as_solid;
+    // the vertex color is mixed over the diffuse texture by its alpha instead of multiplied
+    // (ViroReact's particle colors); the alphas are multiplied either way
+    bool mix_vertex_color;
+    // a sampler of its own for a texture slot (SCENE_TEX_*) whose own is set, in place of
+    // wrap_s, wrap_t, filter and mip_filter
+    SceneTextureSampler[6] samplers;
+}
+
+// How one texture of a material repeats and is filtered (SceneMaterial.samplers), when own:
+// wrap_s and wrap_t (SCENE_WRAP_*), and SCENE_FILTER_* magnified (filter), minified
+// (min_filter) and between mipmap levels (mip_filter).
+struct SceneTextureSampler {
+    bool own;
+    int wrap_s;
+    int wrap_t;
+    int filter;
+    int min_filter;
+    int mip_filter;
 }
 
 // How the material's textures repeat past 0..1 (SceneMaterial.wrap_s, wrap_t; ViroReact's
@@ -172,6 +197,7 @@ const int SCENE_COLOR_ALPHA = 8;
 
 // The multiple of a key that holds the channels a material does not write (4 bits).
 const int _SCENE_KEY_COLOR_OFF = 131072;
+const int _SCENE_KEY_CULL_FRONT = 65536;
 
 // The multiple of a key that holds the material's shader program (scene_key_shader).
 const int SCENE_KEY_SHADER = 2097152;
@@ -186,9 +212,20 @@ int scene_material_key(*SceneMaterial m) {
     if (alpha == SCENE_ALPHA_BLEND) {
         blend = m.blend_mode < 0 || m.blend_mode > SCENE_BLEND_PREMULTIPLIED ? SCENE_BLEND_ALPHA : m.blend_mode;
     }
+    bool blended = alpha == SCENE_ALPHA_BLEND || m.shadow_catcher || m.chroma_key;
+    bool no_depth = m.skip_depth_write || m.shadow_catcher || (blended && !m.blend_as_solid);
+    int off = m.no_color_write ? 15 : m.color_write_mask > 0 ? 15 - (m.color_write_mask & 15) : 0;
     return lighting + alpha * 8 + blend * 32 + (m.double_sided ? 256 : 0) + (m.skip_depth_test ? 1024 : 0) +
-        (m.skip_depth_write ? 2048 : 0) + (m.shadow_catcher ? 16384 : 0) + (m.chroma_key ? 32768 : 0) + (m.no_color_write ? 65536 : 0) +
-        (m.color_write_mask > 0 ? (15 - (m.color_write_mask & 15)) * _SCENE_KEY_COLOR_OFF : 0) + (m.shader > 0 ? m.shader * SCENE_KEY_SHADER : 0);
+        (no_depth ? 2048 : 0) + (m.shadow_catcher ? 16384 : 0) + (m.chroma_key ? 32768 : 0) +
+        (m.cull_front && !m.double_sided ? _SCENE_KEY_CULL_FRONT : 0) + off * _SCENE_KEY_COLOR_OFF + (m.shader > 0 ? m.shader * SCENE_KEY_SHADER : 0);
+}
+
+// The key a material draws with on a node of opacity (with its ancestors'): faded below 1,
+// and then writing depth only when SceneMaterial.blend_as_solid.
+int scene_material_draw_key(*SceneMaterial m, float opacity) {
+    int key = scene_material_key(m);
+    if (opacity >= 1.0) return key;
+    return m.blend_as_solid && !scene_key_faded(key) ? key + 512 : scene_key_fade(key);
 }
 
 // The shader program of a material key (0 for none).
@@ -216,11 +253,17 @@ bool scene_key_double_sided(int key) {
     return (key / 256) % 2 == 1;
 }
 
+// Whether a key draws only back faces (SceneMaterial.cull_front).
+bool scene_key_culls_front(int key) {
+    return (key / _SCENE_KEY_CULL_FRONT) % 2 == 1;
+}
+
 // The key of a material drawn on a node faded by its opacity (SceneNode.opacity below 1):
 // blended over what is behind it with its alpha times the node's opacity, whatever the
-// material's own alpha mode.
+// material's own alpha mode, and without writing depth.
 int scene_key_fade(int key) {
-    return scene_key_faded(key) ? key : key + 512;
+    if (scene_key_faded(key)) return key;
+    return key + 512 + (scene_key_skips_depth_write(key) ? 0 : 2048);
 }
 
 // Whether a key draws over everything before it (SceneMaterial.skip_depth_test).
@@ -228,10 +271,10 @@ bool scene_key_skips_depth_test(int key) {
     return (key / 1024) % 2 == 1;
 }
 
-// Whether a key leaves the depth buffer as it is (SceneMaterial.skip_depth_write; blended
-// keys never write depth).
+// Whether a key leaves the depth buffer as it is (SceneMaterial.skip_depth_write, and blended
+// materials without blend_as_solid).
 bool scene_key_skips_depth_write(int key) {
-    return (key / 2048) % 2 == 1 || scene_key_blended(key);
+    return (key / 2048) % 2 == 1;
 }
 
 // Whether a key is faded (scene_key_fade).
@@ -247,7 +290,7 @@ bool scene_key_blended(int key) {
 
 // Whether a key writes no color (SceneMaterial.no_color_write).
 bool scene_key_no_color(int key) {
-    return (key / 65536) % 2 == 1;
+    return scene_key_color_mask(key) == 0;
 }
 
 // The channels a key writes (SceneMaterial.color_write_mask; 15 is all of them).
@@ -336,6 +379,11 @@ string _scene_common_wgsl =
     "@group(2) @binding(5) var emissive_tex: texture_2d<f32>;\n"
     "@group(2) @binding(6) var mr_tex: texture_2d<f32>;\n"
     "@group(2) @binding(7) var occ_tex: texture_2d<f32>;\n"
+    "@group(2) @binding(8) var specular_samp: sampler;\n"
+    "@group(2) @binding(9) var normal_samp: sampler;\n"
+    "@group(2) @binding(10) var emissive_samp: sampler;\n"
+    "@group(2) @binding(11) var mr_samp: sampler;\n"
+    "@group(2) @binding(12) var occ_samp: sampler;\n"
     "struct In { @builtin(vertex_index) vi: u32, @builtin(instance_index) ii: u32, @location(0) pos: vec3<f32>, @location(1) normal: vec3<f32>,\n"
     "    @location(2) uv: vec2<f32>, @location(3) tangent: vec4<f32>, @location(4) color: vec4<f32>,\n"
     "    @location(5) uv1: vec2<f32>, @location(6) joint: vec4<f32>, @location(7) weight: vec4<f32> };\n"
@@ -395,7 +443,7 @@ string _scene_common_wgsl =
     "    let uv = vec2<f32>(c.x * 0.5 + 0.5, 0.5 - c.y * 0.5);\n"
     "    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0 || c.z > 1.0) { return 1.0; }\n"
     "    let layer = i32(li.direction.w + 0.5);\n"
-    "    let ref_d = c.z - li.atten.w;\n"
+    "    let ref_d = select(c.z - li.atten.w, c.z + li.atten.w / p.w, li.atten.w < 0.0);\n"
     "    var lit = 0.0;\n"
     "    for (var y = -1; y <= 1; y++) {\n"
     "        for (var x = -1; x <= 1; x++) {\n"
@@ -472,69 +520,15 @@ string _scene_pbr_wgsl =
     "    return color;\n"
     "}\n";
 
-string _scene_pbr_viro_wgsl =
-    "fn viro_g1(x: f32, r: f32) -> f32 {\n"
-    "    let k = (r + 1.0) * (r + 1.0) / 8.0;\n"
-    "    return x / (x * (1.0 - k) + k);\n"
-    "}\n"
-    "fn shade(s: Surf) -> vec3<f32> {\n"
-    "    let r = s.rough;\n"
-    "    let a = r * r;\n"
-    "    let a2 = a * a;\n"
-    "    let f0 = mix(vec3<f32>(0.04), s.base.rgb, s.metal);\n"
-    "    let nv = max(dot(s.n, s.v), 0.0);\n"
-    "    var color = vec3<f32>(0.0);\n"
-    "    let count = u32(draw.info.x);\n"
-    "    for (var k = 0u; k < count; k++) {\n"
-    "        let i = draw_light(k);\n"
-    "        let li = lights[i];\n"
-    "        var l = -normalize(li.direction.xyz);\n"
-    "        var att = li.color.w;\n"
-    "        if (li.position.w > 1.5) {\n"
-    "            let to = li.position.xyz - s.pos;\n"
-    "            l = normalize(to);\n"
-    "            let d2 = dot(to, to);\n"
-    "            let f = d2 / max(li.atten.y * li.atten.y, 1e-6);\n"
-    "            let sm = clamp(1.0 - f * f, 0.0, 1.0);\n"
-    "            att = li.color.w * 1000.0 / PI / max(d2, 1e-4) * sm * sm;\n"
-    "            if (li.position.w > 2.5) {\n"
-    "                let theta = dot(l, -normalize(li.direction.xyz));\n"
-    "                att = att * clamp((theta - li.spot.y) / max(li.spot.x - li.spot.y, 1e-4), 0.0, 1.0);\n"
-    "            }\n"
-    "        }\n"
-    "        let radiance = li.color.rgb * att * shadow_at(i, s.pos, s.geo_n);\n"
-    "        let h = normalize(s.v + l);\n"
-    "        let nl = max(dot(s.n, l), 0.0);\n"
-    "        let nh = max(dot(s.n, h), 0.0);\n"
-    "        let dn = nh * nh * (a2 - 1.0) + 1.0;\n"
-    "        let ndf = a2 / (PI * dn * dn);\n"
-    "        let g = viro_g1(nv, r) * viro_g1(nl, r);\n"
-    "        let fr = f0 + (1.0 - f0) * pow(1.0 - clamp(dot(h, s.v), 0.0, 1.0), 5.0);\n"
-    "        let spec = ndf * g * fr / (4.0 * nv * nl + 0.001);\n"
-    "        let kd = (vec3<f32>(1.0) - fr) * (1.0 - s.metal);\n"
-    "        color += (kd * s.base.rgb / PI + spec) * radiance * nl * PI;\n"
-    "    }\n"
-    "    if (frame.ibl.x > 0.5) {\n"
-    "        let fa = f0 + (max(vec3<f32>(1.0 - r), f0) - f0) * pow(1.0 - nv, 5.0);\n"
-    "        let irr = textureSampleLevel(irr_tex, ibl_samp, s.n, 0.0).rgb;\n"
-    "        let pre = textureSampleLevel(spec_tex, ibl_samp, reflect(-s.v, s.n), r * frame.ibl.z).rgb;\n"
-    "        let ab = textureSampleLevel(brdf_tex, ibl_samp, vec2<f32>(max(nv, 1e-4), r), 0.0).rg;\n"
-    "        color += (irr * s.base.rgb * (1.0 - s.metal) * (1.0 - fa) + pre * (f0 * ab.x + ab.y)) * s.ao * frame.ibl.y;\n"
-    "    } else {\n"
-    "        color += frame.ambient.rgb * s.base.rgb * (1.0 - s.metal) * s.ao;\n"
-    "    }\n"
-    "    return color;\n"
-    "}\n";
-
 string _scene_fs_head =
     "@fragment fn fs(v: V, @builtin(front_facing) front: bool) -> @location(0) vec4<f32> {\n"
     "    let d_s = textureSample(diffuse_tex, mat_samp, tuv(v, 0u));\n"
-    "    let s_s = textureSample(specular_tex, mat_samp, tuv(v, 1u));\n"
+    "    let s_s = textureSample(specular_tex, specular_samp, tuv(v, 1u));\n"
     "    let nuv = tuv(v, 2u);\n"
-    "    let n_s = textureSample(normal_tex, mat_samp, nuv).xyz;\n"
-    "    let e_s = textureSample(emissive_tex, mat_samp, tuv(v, 3u)).rgb;\n"
-    "    let mr_s = textureSample(mr_tex, mat_samp, tuv(v, 4u));\n"
-    "    let o_s = textureSample(occ_tex, mat_samp, tuv(v, 5u)).r;\n"
+    "    let n_s = textureSample(normal_tex, normal_samp, nuv).xyz;\n"
+    "    let e_s = textureSample(emissive_tex, emissive_samp, tuv(v, 3u)).rgb;\n"
+    "    let mr_s = textureSample(mr_tex, mr_samp, tuv(v, 4u));\n"
+    "    let o_s = textureSample(occ_tex, occ_samp, tuv(v, 5u)).r;\n"
     "    let dp1 = dpdx(v.world);\n"
     "    let dp2 = dpdy(v.world);\n"
     "    let duv1 = dpdx(nuv);\n"
@@ -557,6 +551,7 @@ string _scene_fs_head =
     "        n = normalize(t * tn.x + b * tn.y + n * tn.z);\n"
     "    }\n"
     "    s.base = mat.diffuse * v.color * d_s;\n"
+    "    if (mat.tf[1].w > 0.5) { s.base = vec4<f32>(mat.diffuse.rgb * mix(d_s.rgb, v.color.rgb, v.color.a), s.base.a); }\n"
     "    s.n = n;\n"
     "    s.pos = v.world;\n"
     "    s.v = select(normalize(frame.eye.xyz - v.world), -frame.forward.xyz, frame.eye.w > 0.5);\n"
@@ -566,4 +561,5 @@ string _scene_fs_head =
     "    s.rough = clamp(mat.pbr.y * mr_s.g, 0.04, 1.0);\n"
     "    s.ao = 1.0 + mat.pbr.w * (o_s - 1.0);\n";
 
+import "_material/viro.esk";
 import "_material/shader.esk";

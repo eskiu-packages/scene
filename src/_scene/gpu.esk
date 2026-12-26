@@ -11,6 +11,16 @@ int _scene_sampler_key(*SceneMaterial m) {
     return ws + wt * 3 + (m.filter == SCENE_FILTER_NEAREST ? 9 : 0) + (m.mip_filter == SCENE_FILTER_NEAREST ? 18 : 0);
 }
 
+// The sampler key of texture slot k: 64 and up for one of its own (SceneMaterial.samplers).
+int _scene_slot_sampler(*SceneMaterial m, int k) {
+    *SceneTextureSampler s = &m.samplers[k];
+    if (!s.own) return _scene_sampler_key(m);
+    int ws = s.wrap_s < 0 || s.wrap_s > SCENE_WRAP_MIRROR ? 0 : s.wrap_s;
+    int wt = s.wrap_t < 0 || s.wrap_t > SCENE_WRAP_MIRROR ? 0 : s.wrap_t;
+    return 64 + ws + wt * 3 + (s.filter == SCENE_FILTER_NEAREST ? 9 : 0) + (s.min_filter == SCENE_FILTER_NEAREST ? 18 : 0) +
+        (s.mip_filter == SCENE_FILTER_NEAREST ? 36 : 0);
+}
+
 WGPUAddressMode _scene_wrap_mode(int w) {
     if (w == SCENE_WRAP_CLAMP) return WGPUAddressMode_ClampToEdge;
     if (w == SCENE_WRAP_MIRROR) return WGPUAddressMode_MirrorRepeat;
@@ -23,6 +33,22 @@ Result<*GpuSampler, string> _scene_sampler(*Scene self, int key) {
     if (key == 0) return Ok<*GpuSampler, string>(&r.samp);
     for (i in 0..r.samplers.size) {
         if (r.samplers.data[i].key == key) return Ok<*GpuSampler, string>(&r.samplers.data[i].samp);
+    }
+    if (key >= 64) {
+        int k = key - 64;
+        bool mag = (k / 9) % 2 == 1;
+        bool min = (k / 18) % 2 == 1;
+        bool mip = (k / 36) % 2 == 1;
+        // WebGPU takes anisotropy only when every filter is linear
+        WGPUSamplerDescriptor d = WGPUSamplerDescriptor{addressModeU: _scene_wrap_mode(k % 3), addressModeV: _scene_wrap_mode((k / 3) % 3),
+            addressModeW: WGPUAddressMode_Repeat, magFilter: mag ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear,
+            minFilter: min ? WGPUFilterMode_Nearest : WGPUFilterMode_Linear,
+            mipmapFilter: mip ? WGPUMipmapFilterMode_Nearest : WGPUMipmapFilterMode_Linear, lodMinClamp: 0.0, lodMaxClamp: 32.0,
+            maxAnisotropy: mag || min || mip ? (uint16)1 : (uint16)8};
+        WGPUSampler made = wgpuDeviceCreateSampler(self.gpu.device, &d);
+        if (made == null) return Err<*GpuSampler, string>("scene: no sampler");
+        List_push(&r.samplers, _SceneSampler{key, GpuSampler{made}});
+        return Ok<*GpuSampler, string>(&r.samplers.data[r.samplers.size - 1].samp);
     }
     GpuSamplerOptions o = GpuSamplerOptions{wrap_u: _scene_wrap_mode(key % 3), wrap_v: _scene_wrap_mode((key / 3) % 3),
         nearest: (key / 9) % 2 == 1, mipmaps: (key / 18) % 2 == 0, anisotropy: 8};
@@ -43,16 +69,19 @@ Result<int, string> _scene_material_gpu(*Scene self, int id) {
         }
         g.group = bg.value;
         g.group.buffer(0, &g.uniforms);
-        g.group.sampler(1, &self._r.samp);
-        g.sampler = 0;
+        for (k in 0..6) {
+            g.group.sampler(k == 0 ? (uint32)1 : (uint32)(k + 7), &self._r.samp);
+            g.samplers[k] = 0;
+        }
         for (k in 0..6) g.bound[k] = -1;
         g.made = true;
     }
-    int skey = _scene_sampler_key(m);
-    if (g.sampler != skey) {
+    for (k in 0..6) {
+        int skey = _scene_slot_sampler(m, k);
+        if (g.samplers[k] == skey) continue;
         *GpuSampler smp = _scene_sampler(self, skey)?;
-        g.group.sampler(1, smp);
-        g.sampler = skey;
+        g.group.sampler(k == 0 ? (uint32)1 : (uint32)(k + 7), smp);
+        g.samplers[k] = skey;
     }
     int[6] ids = {m.diffuse_texture, m.specular_texture, m.normal_texture, m.emissive_texture,
         m.metal_rough_texture, m.occlusion_texture};
@@ -92,6 +121,7 @@ Result<int, string> _scene_material_gpu(*Scene self, int id) {
         f[3] = c * sy;
         f[6] = t.set == 1 ? 1.0 : 0.0;
     }
+    u[27] = m.mix_vertex_color ? 1.0 : 0.0;
     g.uniforms.write(0, &u, 272);
     if (m.shader > 0 && m.shader < self.shaders.size) _scene_material_mods(self, id)?;
     return Ok<int, string>(0);
@@ -488,9 +518,9 @@ void _scene_collect(*Scene self, int id, float parent_opacity, int world, int fr
         d.node = id;
         d.mesh = n.mesh;
         d.material = n.material > 0 && n.material < self.materials.size ? n.material : 0;
-        d.key = scene_material_key(&self.materials.data[d.material]);
-        if (opacity < 1.0) d.key = scene_key_fade(d.key);
+        d.key = scene_material_draw_key(&self.materials.data[d.material], opacity);
         d.blend = scene_key_blended(d.key);
+        d.solid = !d.blend || (self.materials.data[d.material].blend_as_solid && !scene_key_shadow_catcher(d.key));
         d.opacity = opacity;
         d.order = n.rendering_order;
         d.world = world;
