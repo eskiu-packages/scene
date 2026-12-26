@@ -23,7 +23,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y mesa-vulkan-drivers libvulkan1 unzip
       - name: Tests
-        run: eskiuc test
+        run: eskiuc test --timeout 180
       - name: API reference is current
         run: python3 -I tools/gen_api.py --check
       - name: The example type-checks
