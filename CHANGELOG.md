@@ -6,6 +6,23 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- GIFs: an image larger than the file can fill, which crashed, and frames that would need over
+  512 MB (`kGifMaxBytes`) are errors.
+- A render target the GPU refuses no longer leaves the scene unable to draw: the next size makes
+  its targets again. The same for shadow maps, bloom, multisampling and Cardboard's eyes.
+- `Scene_add_gltf` fails for nodes nested over 1000 deep, which overflowed the stack, and the
+  material of primitives without one is in `SceneGltf.materials`, after the file's.
+- Skinned models are culled where their joints put them, not in their bind pose: a character
+  that walked away from it by animation disappeared.
+- `Scene_world` and `Scene_look_at` count the node's base (`Scene_set_base`).
+- A portal's sky no longer replaces the scene's in the same frame, and a scene returned by value
+  keeps its own sky.
+- An input or collision handler can remove or replace itself.
+- A light goes out with its node instead of jumping to the origin.
+- Releasing a scene frees the CPU copies of its meshes (`keep_mesh_copies`).
+
 ## [0.5.0] - 2026-12-26
 
 ### Added

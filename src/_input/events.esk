@@ -145,6 +145,10 @@ struct SceneInput {
     // SceneInput_place_with's function, and whether there is one
     bool places;
     fn(SceneRay, Vec3, float, bool, *Vec3)->bool place;
+    // the handlers and the placers running now, and the replaced ones that wait for them
+    int _running;
+    List<fn(*SceneEvent)->void> _old;
+    List<fn(SceneRay, Vec3, float, bool, *Vec3)->bool> _old_places;
 }
 
 // An empty SceneInput.
@@ -173,13 +177,29 @@ SceneInput scene_input() {
     return &self.handlers.data[node];
 }
 
+// Frees a handler that was replaced or removed, once none is running: it may be the one that
+// asked.
+void _scene_retire(*SceneInput self, escaping fn(*SceneEvent)->void h) {
+    if (self._running > 0) List_push(&self._old, h);
+    else free_closure(h);
+}
+
+void _scene_retire_done(*SceneInput self) {
+    self._running--;
+    if (self._running > 0) return;
+    for (i in 0..self._old.size) free_closure(self._old.data[i]);
+    List_clear(&self._old);
+    for (i in 0..self._old_places.size) free_closure(self._old_places.data[i]);
+    List_clear(&self._old_places);
+}
+
 // Sets node's handler: it takes the events in the mask events (SCENE_ON_* bits) for node
 // and the descendants that have no handler of their own for them. A new handler replaces
-// the node's last one.
+// the node's last one, also from inside it.
 void SceneInput_on(*SceneInput self, int node, int events, escaping fn(*SceneEvent)->void handler) {
     *_SceneHandler h = _scene_handler(self, node);
     if (h == null) return;
-    if (h.set) free_closure(h.call);
+    if (h.set) _scene_retire(self, h.call);
     h.set = true;
     h.events = events;
     h.call = handler;
@@ -189,7 +209,7 @@ void SceneInput_on(*SceneInput self, int node, int events, escaping fn(*SceneEve
 void SceneInput_off(*SceneInput self, int node) {
     if (node < 0 || node >= self.handlers.size) return;
     *_SceneHandler h = &self.handlers.data[node];
-    if (h.set) free_closure(h.call);
+    if (h.set) _scene_retire(self, h.call);
     h.set = false;
     h.events = 0;
 }
@@ -211,7 +231,10 @@ void SceneInput_set_drag(*SceneInput self, int node, int type, Vec3 plane_point,
 // where the node goes (world space) in its last argument; false falls back to
 // SCENE_DRAG_FIXED_DISTANCE.
 void SceneInput_place_with(*SceneInput self, escaping fn(SceneRay, Vec3, float, bool, *Vec3)->bool place) {
-    if (self.places) free_closure(self.place);
+    if (self.places) {
+        if (self._running > 0) List_push(&self._old_places, self.place);
+        else free_closure(self.place);
+    }
     self.place = place;
     self.places = true;
 }
@@ -227,7 +250,7 @@ void SceneInput_set_fuse_time(*SceneInput self, int node, double seconds) {
 // ViroController). An event no node takes has node -1, and no point when the pointer hit
 // nothing. events 0 removes it.
 void SceneInput_listen(*SceneInput self, int events, escaping fn(*SceneEvent)->void listener) {
-    if (self.listen != 0) free_closure(self.listener);
+    if (self.listen != 0) _scene_retire(self, self.listener);
     self.listen = events;
     if (events != 0) self.listener = listener;
     else free_closure(listener);
@@ -239,6 +262,8 @@ void SceneInput_free(*SceneInput self) {
         if (self.handlers.data[i].set) free_closure(self.handlers.data[i].call);
     }
     self.handlers.free();
+    List_free(&self._old);
+    List_free(&self._old_places);
     if (self.listen != 0) free_closure(self.listener);
     if (self.places) free_closure(self.place);
     self.places = false;

@@ -94,10 +94,15 @@ struct _SceneSkyGpu {
     bool made;
     GpuBindLayout layout;
     GpuPipeline pipe;
-    GpuBuffer uniforms;
+    // one for each sky of a frame (the scene's and those of the portals in view): the writes
+    // of a frame all land before it draws
+    List<GpuBuffer> uniforms;
+    int used;
     GpuBindGroup group;
     GpuSampler samp;
     WGPUTextureView bound;
+    int slot;
+    int slot360;
     GpuBindLayout layout360;
     GpuPipeline pipe360;
     GpuPipeline pipe_masked;
@@ -144,18 +149,21 @@ Result<int, string> _scene_sky_make(*_SceneSkyGpu self, *Gpu gpu) {
     self.layout360.sampler(2, WGPUShaderStage_Fragment, WGPUSamplerBindingType_Filtering);
     self.pipe360 = _scene_sky_pipe(gpu, &self.layout360, _scene_sky_360_wgsl, false, 1)?;
     self.pipe360_masked = _scene_sky_pipe(gpu, &self.layout360, _scene_sky_360_wgsl, true, 1)?;
-    self.uniforms = gpu.uniform(null, 144)?;
+    List_push(&self.uniforms, gpu.uniform(null, 144)?);
+    self.used = 0;
+    self.slot = 0;
+    self.slot360 = 0;
     GpuSamplerOptions so360 = GpuSamplerOptions{mipmaps: true, wrap_u: WGPUAddressMode_Repeat,
         wrap_v: WGPUAddressMode_ClampToEdge};
     self.samp360 = gpu.sampler_with(&so360)?;
     self.group360 = self.layout360.group()?;
-    self.group360.buffer(0, &self.uniforms);
+    self.group360.buffer(0, &self.uniforms.data[0]);
     self.group360.sampler(2, &self.samp360);
     GpuSamplerOptions so = GpuSamplerOptions{mipmaps: true, wrap_u: WGPUAddressMode_ClampToEdge,
         wrap_v: WGPUAddressMode_ClampToEdge};
     self.samp = gpu.sampler_with(&so)?;
     self.group = self.layout.group()?;
-    self.group.buffer(0, &self.uniforms);
+    self.group.buffer(0, &self.uniforms.data[0]);
     self.group.sampler(2, &self.samp);
     self.made = true;
     return Ok<int, string>(0);
@@ -174,14 +182,25 @@ void _scene_sky_draw(*_SceneSkyGpu self, *GpuPass pass, *GpuTexture tex, bool pa
     u[33] = flip ? 1.0 : 0.0;
     // an alpha of 2: the final pass leaves these pixels out of the tone mapping
     u[34] = as_is ? 1.0 : 0.0;
-    self.uniforms.write(0, &u, 144);
+    int slot = self.used;
+    if (slot >= self.uniforms.size) {
+        Result<GpuBuffer, string> more = pass.gpu.uniform(null, 144);
+        if (more.ok) List_push(&self.uniforms, more.value);
+        else slot = 0;
+    }
+    self.used++;
+    self.uniforms.data[slot].write(0, &u, 144);
     if (pano) {
         if (_scene_hold(&self.bound360, tex.view)) self.group360.texture(1, tex);
+        if (self.slot360 != slot) self.group360.buffer(0, &self.uniforms.data[slot]);
+        self.slot360 = slot;
         pass.set_group(0, &self.group360);
         pass.draw(masked ? &self.pipe360_masked : &self.pipe360, null, 3, 1);
         return;
     }
     if (_scene_hold(&self.bound, tex.view)) self.group.texture(1, tex);
+    if (self.slot != slot) self.group.buffer(0, &self.uniforms.data[slot]);
+    self.slot = slot;
     pass.set_group(0, &self.group);
     pass.draw(masked ? &self.pipe_masked : &self.pipe, null, 3, 1);
 }
@@ -191,7 +210,8 @@ void _scene_sky_release(*_SceneSkyGpu self) {
     _scene_hold(&self.bound, null);
     _scene_hold(&self.bound360, null);
     self.group.release();
-    self.uniforms.release();
+    for (i in 0..self.uniforms.size) self.uniforms.data[i].release();
+    List_free(&self.uniforms);
     self.samp.release();
     self.pipe.release();
     self.layout.release();

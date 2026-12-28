@@ -435,7 +435,31 @@ void orbit(*Scene scene) {
     scene.remove(cam);
 }
 
+// A handler that removes itself and one that replaces itself, reading what they captured after.
+void handlers_that_change() {
+    SceneInput input = scene_input();
+    int calls = 0;
+    int later = 0;
+    *int c = &calls;
+    *int l = &later;
+    *SceneInput in_ = &input;
+    int seven = 7;
+    input.on(3, SCENE_ON_CLICK, void(*SceneEvent e) {
+        in_.off(3);
+        in_.on(4, SCENE_ON_CLICK, void(*SceneEvent e2) { *l = *l + 1; });
+        *c = *c + seven;
+    });
+    SceneEvent e;
+    e.kind = SCENE_EVENT_CLICK;
+    _scene_send(&input, 3, &e);
+    _scene_send(&input, 3, &e);
+    _scene_send(&input, 4, &e);
+    check("a handler removes itself", calls == 7 && later == 1 && input._old.size == 0);
+    input.free();
+}
+
 int main() {
+    handlers_that_change();
     Result<int, string> r = run();
     got.free();
     if (!r.ok) {

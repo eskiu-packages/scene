@@ -52,10 +52,10 @@ string _scene_bloom_sub_wgsl =
 Result<int, string> _scene_bloom_source(*Scene self, *GpuEncoder enc, int world) {
     *_SceneRenderer r = &self._r;
     if (r.bloom_w != r.w || r.bloom_h != r.h) {
-        if (r.bloom_w > 0) {
-            r.bloom_src.release();
-            r.bloom_depth.release();
-        }
+        r.bloom_src.release();
+        r.bloom_depth.release();
+        r.bloom_w = 0;
+        r.bloom_h = 0;
         r.bloom_src = self.gpu.target_with(r.w, r.h, WGPUTextureFormat_RGBA16Float)?;
         r.bloom_depth = self.gpu.texture(r.w, r.h, SCENE_DEPTH_FORMAT, WGPUTextureUsage_RenderAttachment)?;
         r.bloom_w = r.w;
@@ -204,6 +204,8 @@ int _scene_active_world(*Scene self) {
 Result<int, string> _scene_world_pass(*Scene self, *GpuPass pass, int world, int frames_of, int skip_frames_of, bool masked) {
     *_SceneRenderer r = &self._r;
     *GpuTexture sky = self.skybox;
+    // the scene's own sky moves with the Scene when it is returned or copied
+    if (sky != null && sky == self._sky_own) sky = &self.sky_faces;
     bool pano = self.sky_pano;
     bool flip = self.sky_flip;
     Quat turn = self.sky_rotation;

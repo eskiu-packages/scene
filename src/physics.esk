@@ -295,6 +295,9 @@ struct ScenePhysicsWorld {
     double _last;
     double _carry;
     bool _started;
+    // the collision handlers running now, and the replaced ones that wait for them
+    int _running;
+    List<fn(*ScenePhysicsCollision)->void> _old;
 }
 
 // A world with ViroReact's defaults.
@@ -629,12 +632,25 @@ void ScenePhysicsWorld_set_velocity(*ScenePhysicsWorld self, int id, Vec3 veloci
     b.sleeping = false;
 }
 
+// Calls a collision handler; those it replaces are freed when none runs.
+void _ph_call(*ScenePhysicsWorld self, fn(*ScenePhysicsCollision)->void h, *ScenePhysicsCollision ev) {
+    self._running++;
+    h(ev);
+    self._running--;
+    if (self._running > 0) return;
+    for (i in 0..self._old.size) free_closure(self._old.data[i]);
+    List_clear(&self._old);
+}
+
 // Calls handler when the body starts touching another body, as ViroReact's onCollision:
 // contacts are sampled every 160 ms and only new ones are reported.
 void ScenePhysicsWorld_on_collision(*ScenePhysicsWorld self, int id, escaping fn(*ScenePhysicsCollision)->void handler) {
     *ScenePhysicsBody b = ScenePhysicsWorld_body(self, id);
     if (b == null) return;
-    if (b._has_handler) free_closure(b._handler);
+    if (b._has_handler) {
+        if (self._running > 0) List_push(&self._old, b._handler);
+        else free_closure(b._handler);
+    }
     b._has_handler = true;
     b._handler = handler;
 }

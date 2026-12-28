@@ -529,9 +529,11 @@ void _scene_collect(*Scene self, int id, float parent_opacity, int world, int fr
         d.world = world;
         d.frame = frame;
         Vec3 mid = (mesh.min + mesh.max) * 0.5;
+        float reach = ((mesh.max - mesh.min) * 0.5).length();
+        if (n.joints.size > 0) _scene_skinned_bounds(n, mesh, &mid, &reach);
         d.center = n.world.point(mid);
-        d.radius = ((mesh.max - mesh.min) * 0.5).length() * _scene_max_scale(n.world);
-        if (n.instances.size > 0) _scene_instance_bounds(n, mid, ((mesh.max - mesh.min) * 0.5).length(), &d.center, &d.radius);
+        d.radius = reach * _scene_max_scale(n.world);
+        if (n.instances.size > 0) _scene_instance_bounds(n, mid, reach, &d.center, &d.radius);
         d.depth = (d.center - self._r.eye).dot(self._r.forward);
         d.in_view = _scene_sphere_in_view(self._r.view_proj, d.center, d.radius);
         List_push(&self._r.draws, d);

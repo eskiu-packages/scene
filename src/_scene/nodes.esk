@@ -244,6 +244,9 @@ void Scene_release(*Scene self) {
         self.meshes.data[i].vertices.release();
         self.meshes.data[i].indices.release();
         self.meshes.data[i].morph.release();
+        List_free(&self.meshes.data[i].cpu_positions);
+        List_free(&self.meshes.data[i].cpu_indices);
+        List_free(&self.meshes.data[i]._joint_boxes);
     }
     for (i in 0..self.textures.size) {
         if (!_scene_borrowed(self, i)) self.textures.data[i].release();
@@ -405,13 +408,18 @@ void Scene_set_pivots(*Scene self, int node, Vec3 rotation_pivot, Vec3 scale_piv
     n.has_pivot = rotation_pivot.length() > 0.0 || scale_pivot.length() > 0.0;
 }
 
-// The world matrix of node, computed now from its ancestors' current transforms.
+// A node's matrix from its own space to its parent's: its local matrix after its base.
+Mat4 _scene_node_to_parent(*SceneNode n) {
+    return n.has_base ? n.base * _scene_node_local(n) : _scene_node_local(n);
+}
+
+// The world matrix of node, computed now from its ancestors' current transforms (and bases).
 Mat4 Scene_world(*Scene self, int node) {
     if (node < 0 || node >= self.nodes.size) return mat4_identity();
-    Mat4 m = Scene_local(self, node);
+    Mat4 m = _scene_node_to_parent(&self.nodes.data[node]);
     int p = self.nodes.data[node].parent;
     while (p >= 0) {
-        m = Scene_local(self, p) * m;
+        m = _scene_node_to_parent(&self.nodes.data[p]) * m;
         p = self.nodes.data[p].parent;
     }
     return m;
@@ -469,7 +477,7 @@ Mat4 _scene_billboard(*SceneNode n, Vec3 eye) {
 
 void _scene_update_node(*Scene self, int node, Mat4 parent, bool billboards, Vec3 eye) {
     *SceneNode n = &self.nodes.data[node];
-    n.world = n.has_base ? parent * n.base * _scene_node_local(n) : parent * _scene_node_local(n);
+    n.world = parent * _scene_node_to_parent(n);
     if (billboards && n.billboard != SCENE_BILLBOARD_NONE) n.world = _scene_billboard(n, eye);
     for (i in 0..n.children.size) _scene_update_node(self, n.children.data[i], n.world, billboards, eye);
 }
@@ -477,6 +485,7 @@ void _scene_update_node(*Scene self, int node, Mat4 parent, bool billboards, Vec
 // Sets the transform between node's parent and the node's own position, rotation and scale
 // (SceneNode.base); Scene_clear_base removes it.
 void Scene_set_base(*Scene self, int node, Mat4 base) {
+    if (!_scene_valid(self, node)) return;
     *SceneNode n = &self.nodes.data[node];
     n.base = base;
     n.has_base = true;
@@ -484,6 +493,7 @@ void Scene_set_base(*Scene self, int node, Mat4 base) {
 
 // Removes node's base: its transform is its parent's world again.
 void Scene_clear_base(*Scene self, int node) {
+    if (!_scene_valid(self, node)) return;
     self.nodes.data[node].has_base = false;
 }
 
@@ -585,10 +595,9 @@ void Scene_look_at(*Scene self, int node, Vec3 target, Vec3 up) {
     Quat qw = scene_matrix_rotation(r);
     int p = self.nodes.data[node].parent;
     Quat local = qw;
-    if (p >= 0) {
-        Quat pr = scene_matrix_rotation(Scene_world(self, p));
-        local = pr.conjugate() * qw;
-    }
+    Mat4 frame = p >= 0 ? Scene_world(self, p) : mat4_identity();
+    if (self.nodes.data[node].has_base) frame = frame * self.nodes.data[node].base;
+    local = scene_matrix_rotation(frame).conjugate() * qw;
     self.nodes.data[node].rotation = local.normalize();
 }
 
@@ -620,6 +629,7 @@ Result<int, string> Scene_add_geometry(*Scene self, *SceneGeometry geometry) {
     m.vertex_count = geometry.vertex_count;
     m.min = geometry.min;
     m.max = geometry.max;
+    _scene_joint_bounds(&m, geometry);
     if (self.keep_mesh_copies) _scene_mesh_copy(&m, geometry);
     List_push(&self.meshes, m);
     return Ok<int, string>(self.meshes.size - 1);
@@ -646,6 +656,7 @@ bool Scene_set_geometry(*Scene self, int mesh, *SceneGeometry geometry) {
         old.vertex_count = geometry.vertex_count;
         old.min = geometry.min;
         old.max = geometry.max;
+        _scene_joint_bounds(old, geometry);
         if (self.keep_mesh_copies) _scene_mesh_copy(old, geometry);
         return true;
     }
@@ -667,6 +678,7 @@ bool Scene_set_geometry(*Scene self, int mesh, *SceneGeometry geometry) {
     m.vertex_count = geometry.vertex_count;
     m.min = geometry.min;
     m.max = geometry.max;
+    _scene_joint_bounds(m, geometry);
     if (self.keep_mesh_copies) _scene_mesh_copy(m, geometry);
     for (i in 0..self._r.nodes.size) {
         if (self._r.nodes.data[i].bound_mesh == mesh) self._r.nodes.data[i].bound_mesh = -1;

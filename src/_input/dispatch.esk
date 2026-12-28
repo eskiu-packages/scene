@@ -28,6 +28,7 @@ bool _scene_listens(*SceneInput self, int kind) {
 void _scene_send(*SceneInput self, int node, *SceneEvent e) {
     bool handled = node >= 0 && node < self.handlers.size && self.handlers.data[node].set;
     e.node = handled ? node : -1;
+    self._running++;
     if (handled) {
         fn(*SceneEvent)->void call = self.handlers.data[node].call;
         call(e);
@@ -36,6 +37,7 @@ void _scene_send(*SceneInput self, int node, *SceneEvent e) {
         fn(*SceneEvent)->void tell = self.listener;
         tell(e);
     }
+    _scene_retire_done(self);
 }
 
 // The pointer's hit, or a background hit on nothing when it has none.
@@ -96,7 +98,10 @@ bool _scene_plane_point(*_SceneHandler h, SceneRay ray, *Vec3 out) {
 bool _scene_drag_place(*SceneInput self, bool last, *Vec3 to) {
     if (!self.places) return false;
     fn(SceneRay, Vec3, float, bool, *Vec3)->bool place = self.place;
-    if (!place(self.ray, self.drag_last, self.drag_dist, last, to)) return false;
+    self._running++;
+    bool placed = place(self.ray, self.drag_last, self.drag_dist, last, to);
+    _scene_retire_done(self);
+    if (!placed) return false;
     self.drag_dist = (*to - self.ray.origin).length();
     return true;
 }

@@ -277,7 +277,7 @@ void _ph_events(*ScenePhysicsWorld self, double time) {
             }
             if (before) continue;
             fn(*ScenePhysicsCollision)->void h = self.bodies.data[i]._handler;
-            h(&ev);
+            _ph_call(self, h, &ev);
             b = &self.bodies.data[i];
         }
         List_clear(&b._last_keys);
@@ -409,7 +409,7 @@ void _ph_notify(*ScenePhysicsWorld self, int id, string tag, Vec3 point, Vec3 no
     if (!b._has_handler) return;
     ScenePhysicsCollision ev = ScenePhysicsCollision{id, tag, point, normal};
     fn(*ScenePhysicsCollision)->void h = b._handler;
-    h(&ev);
+    _ph_call(self, h, &ev);
 }
 
 // ViroReact's findCollisionsWithRayAsync: the bodies the segment from..to crosses (only the
@@ -517,4 +517,5 @@ void ScenePhysicsWorld_free(*ScenePhysicsWorld self) {
     self.bodies.free();
     self._contacts.free();
     self._live.free();
+    self._old.free();
 }

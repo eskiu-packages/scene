@@ -102,6 +102,17 @@ Result<int, string> run() {
     scene.render_to(&target)?;
     target.read(px)?;
     check("the joint moves it left", lit(pixel(px, 4, 16)) && !lit(pixel(px, 12, 16)) && !lit(pixel(px, 20, 16)));
+    // the node is far out of view, its joint brings it back
+    scene.node(node).position.x += 500.0;
+    joints[0] = mat4_translate(Vec3{-502.0, 0.0, 0.0});
+    scene.set_joints(node, &joints[0], 1);
+    scene.render_to(&target)?;
+    target.read(px)?;
+    check("culled where its joints put it", lit(pixel(px, 4, 16)));
+    scene.node(node).position.x -= 500.0;
+    // a size the GPU refuses leaves the scene able to draw the last one again
+    check("a target too large fails", !scene.render(target.view, 40000, 40000, target.format).ok);
+    check("and the next one is drawn", scene.render_to(&target).ok);
     scene.set_joints(node, null, 0);
     scene.render_to(&target)?;
     target.read(px)?;

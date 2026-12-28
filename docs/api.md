@@ -244,7 +244,8 @@ struct SceneGltf {
 A glTF model added with Scene_add_gltf: root is the node holding it; nodes maps each glTF
 node to its scene node (0 when it is outside the scene); meshes holds the scene mesh of
 each glTF primitive, mesh by mesh (prim_start[m] is mesh m's first); materials and
-textures the ids made for the file's materials and images.
+textures the ids made for the file's materials and images (then one more material when a
+primitive has none).
 
 ### Scene
 
@@ -430,7 +431,7 @@ Sets the points node's rotation and scale are about, in its own space.
 Mat4 Scene_world(*Scene self, int node)
 ```
 
-The world matrix of node, computed now from its ancestors' current transforms.
+The world matrix of node, computed now from its ancestors' current transforms (and bases).
 
 ### Scene_set_base
 
@@ -737,7 +738,7 @@ Adds a glTF model (from gltf_load, `<gpu/gltf>`, or obj_load) under parent: its 
 as textures, its materials as PBR materials (CONSTANT for KHR_materials_unlit), its
 triangle primitives as meshes, and its scene's node tree, each primitive a child node of
 its glTF node. The Gltf can be freed afterwards unless the model is animated with
-SceneGltf_pose. Free the result with SceneGltf_free.
+SceneGltf_pose. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
 
 ### SceneGltf_pose
 
@@ -1445,13 +1446,22 @@ struct Gif {
 A decoded GIF: canvas size, frames, and loops (the file's loop count: 0 is forever, -1
 when the file has none, which plays once).
 
+### kGifMaxBytes
+
+```eskiu
+const int64 kGifMaxBytes = 536870912;
+```
+
+The most memory the frames of one GIF take: each is a whole canvas in RGBA.
+
 ### gif_decode
 
 ```eskiu
 Result<Gif, string> gif_decode(*uint8 data, int64 len)
 ```
 
-Decodes a GIF from len bytes at data.
+Decodes a GIF from len bytes at data. Every frame is kept as a whole RGBA canvas; one whose
+frames would need over 512 MB (kGifMaxBytes) fails.
 
 ### gif_load
 
@@ -1892,6 +1902,8 @@ struct SceneInput {
     bool own_hover;
     bool places;
     fn(SceneRay, Vec3, float, bool, *Vec3)->bool place;
+    List<fn(*SceneEvent)->void> _old;
+    List<fn(SceneRay, Vec3, float, bool, *Vec3)->bool> _old_places;
 }
 ```
 
@@ -1914,7 +1926,7 @@ void SceneInput_on(*SceneInput self, int node, int events, escaping fn(*SceneEve
 
 Sets node's handler: it takes the events in the mask events (SCENE_ON_* bits) for node
 and the descendants that have no handler of their own for them. A new handler replaces
-the node's last one.
+the node's last one, also from inside it.
 
 ### SceneInput_off
 
@@ -3286,6 +3298,7 @@ struct ScenePhysicsWorld {
     float sleep_linear;
     float sleep_angular;
     List<ScenePhysicsBody> bodies;
+    List<fn(*ScenePhysicsCollision)->void> _old;
 }
 ```
 

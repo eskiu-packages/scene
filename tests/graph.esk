@@ -196,6 +196,17 @@ Result<int, string> graph() {
     check("crossing the edge is in", _scene_sphere_in_view(vp, Vec3{3.0, 0.0, -5.0}, 1.0));
     check("past far is out", !_scene_sphere_in_view(vp, Vec3{0.0, 0.0, -200.0}, 1.0));
 
+    int anchored = scene.add_node(0, "based");
+    scene.set_base(anchored, mat4_trs(Vec3{5.0, 0.0, 0.0}, quat_axis_angle(Vec3{0.0, 1.0, 0.0}, 1.5707964), Vec3{1.0, 1.0, 1.0}));
+    scene.node(anchored).position = Vec3{1.0, 0.0, 0.0};
+    scene.update();
+    Mat4 bw = scene.world(anchored);
+    check("world counts the node's base", near3(bw.point(Vec3{0.0, 0.0, 0.0}), scene.node(anchored).world.point(Vec3{0.0, 0.0, 0.0}), 1e-5) &&
+        near3(bw.point(Vec3{0.0, 0.0, 0.0}), Vec3{5.0, 0.0, -1.0}, 1e-4));
+    scene.look_at(anchored, Vec3{5.0, 0.0, -11.0}, Vec3{0.0, 1.0, 0.0});
+    check("look_at counts it too", near3(scene.world(anchored).point(Vec3{0.0, 0.0, -1.0}), Vec3{5.0, 0.0, -2.0}, 1e-4));
+    scene.remove(anchored);
+
     scene.remove(a);
     check("remove takes the subtree", !scene.node(a).alive && !scene.node(b).alive && !scene.node(cam).alive && scene.node(c).alive);
     check("root stays", scene.node(0).alive && scene.node(0).children.size == 1);

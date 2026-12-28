@@ -8,6 +8,8 @@ Result<int, string> _scene_lights(*Scene self, *Vec3 ambient) {
     for (i in 0..self.lights.size) {
         *SceneLight l = &self.lights.data[i];
         if (!l.enabled) continue;
+        // its node was removed: it goes with it
+        if (l.node > 0 && !_scene_valid(self, l.node)) continue;
         if (l.type == SCENE_LIGHT_AMBIENT) {
             amb = amb + l.color * l.intensity;
             continue;
@@ -110,15 +112,18 @@ Result<int, string> _scene_shadow_targets(*Scene self, int layers) {
         for (i in 0..r.shadow_views.size) r.shadow_views.data[i].release();
         List_clear(&r.shadow_views);
         r.shadow_maps.release();
+        // empty until every map is made: a failure leaves nothing half made in use
+        r.shadow_size = 0;
+        r.shadow_layers = 0;
         GpuTextureDesc d = GpuTextureDesc{width: size, height: size, format: WGPUTextureFormat_Depth32Float,
             layers: (uint32)layers, array: true};
         r.shadow_maps = self.gpu.texture_with(&d)?;
-        r.shadow_size = size;
-        r.shadow_layers = (uint32)layers;
         for (i in 0..layers) {
             GpuTextureView v = r.shadow_maps.view_level((uint32)i, 0)?;
             List_push(&r.shadow_views, v);
         }
+        r.shadow_size = size;
+        r.shadow_layers = (uint32)layers;
     }
     while (r.shadow_bufs.size < layers) {
         GpuBuffer b = self.gpu.uniform(null, 80)?;
@@ -248,6 +253,9 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
         r.depth_prev.release();
         r.depth_view.release();
         r.depth_prev_view.release();
+        // empty until every target is made: after a failure the next frame makes them again
+        r.w = 0;
+        r.h = 0;
         r.hdr = self.gpu.target_with(width, height, WGPUTextureFormat_RGBA16Float)?;
         // two depth buffers in turn: the last frame's is what modifiers sample as
         // scene_depth_texture
@@ -280,6 +288,7 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
     _scene_camera(self, width, height);
     List_clear(&r.draws);
     List_clear(&r.portals);
+    r.sky.used = 0;
     _scene_collect(self, 0, 1.0, 0, 0);
     _scene_portal_crossing(self);
     if (self.opaque_far_first) {

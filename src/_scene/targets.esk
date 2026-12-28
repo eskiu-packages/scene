@@ -71,7 +71,6 @@ Result<int, string> _scene_msaa_targets(*Scene self, uint32 width, uint32 height
 }
 
 void _scene_msaa_release(*_SceneRenderer r) {
-    if (r.ms_w == 0) return;
     r.ms_depth_view.release();
     r.ms_color.release();
     r.ms_depth.release();

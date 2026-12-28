@@ -1,0 +1,59 @@
+// _scene/bounds.esk: where a skinned mesh is, from its joints (part of scene.esk, which imports it in order)
+
+// The boxes _scene_skinned_bounds needs: of the vertices each joint moves, and in box 0 of
+// those no joint does (box k + 1 is joint k's).
+void _scene_joint_bounds(*SceneMesh m, *SceneGeometry g) {
+    List_clear(&m._joint_boxes);
+    int loose = 0;
+    for (i in 0..(int)g.vertex_count) {
+        *float v = g.vertices + (int64)i * SCENE_VERTEX_FLOATS;
+        bool still = true;
+        for (k in 0..4) {
+            int j = (int)v[18 + k];
+            if (!(v[22 + k] > 0.0) || j < 0 || j > _SCENE_MAX_JOINT) continue;
+            still = false;
+            _scene_joint_box(m, j + 1, Vec3{v[0], v[1], v[2]});
+        }
+        if (still) loose++;
+    }
+    if (m._joint_boxes.size == 0 || loose == 0) return;
+    for (i in 0..(int)g.vertex_count) {
+        *float v = g.vertices + (int64)i * SCENE_VERTEX_FLOATS;
+        if (!(v[22] > 0.0) && !(v[23] > 0.0) && !(v[24] > 0.0) && !(v[25] > 0.0)) _scene_joint_box(m, 0, Vec3{v[0], v[1], v[2]});
+    }
+}
+
+void _scene_joint_box(*SceneMesh m, int box, Vec3 p) {
+    while (m._joint_boxes.size <= box) List_push(&m._joint_boxes, _SceneJointBox{});
+    *_SceneJointBox b = &m._joint_boxes.data[box];
+    if (!b.used) {
+        b.used = true;
+        b.min = p;
+        b.max = p;
+        return;
+    }
+    b.min = Vec3{p.x < b.min.x ? p.x : b.min.x, p.y < b.min.y ? p.y : b.min.y, p.z < b.min.z ? p.z : b.min.z};
+    b.max = Vec3{p.x > b.max.x ? p.x : b.max.x, p.y > b.max.y ? p.y : b.max.y, p.z > b.max.z ? p.z : b.max.z};
+}
+
+// The middle and the reach of a skinned mesh in its node's space, where its joints put it now
+// rather than in its bind pose: a box around a sphere for each joint's vertices.
+void _scene_skinned_bounds(*SceneNode n, *SceneMesh mesh, *Vec3 mid, *float reach) {
+    Vec3 lo = Vec3{1e30, 1e30, 1e30};
+    Vec3 hi = Vec3{-1e30, -1e30, -1e30};
+    for (k in 0..mesh._joint_boxes.size) {
+        *_SceneJointBox b = &mesh._joint_boxes.data[k];
+        if (!b.used || k > n.joints.size) continue;
+        Vec3 c = (b.min + b.max) * 0.5;
+        float r = ((b.max - b.min) * 0.5).length();
+        if (k > 0) {
+            c = n.joints.data[k - 1].point(c);
+            r = r * _scene_max_scale(n.joints.data[k - 1]);
+        }
+        lo = Vec3{c.x - r < lo.x ? c.x - r : lo.x, c.y - r < lo.y ? c.y - r : lo.y, c.z - r < lo.z ? c.z - r : lo.z};
+        hi = Vec3{c.x + r > hi.x ? c.x + r : hi.x, c.y + r > hi.y ? c.y + r : hi.y, c.z + r > hi.z ? c.z + r : hi.z};
+    }
+    if (hi.x < lo.x) return;
+    *mid = (lo + hi) * 0.5;
+    *reach = ((hi - lo) * 0.5).length();
+}

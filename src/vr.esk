@@ -193,6 +193,8 @@ Result<int, string> SceneCardboard_render(*SceneCardboard self, *Scene scene, *G
     if (self.eye_w != w || self.eye_h != h || self.left.handle == null) {
         self.left.release();
         self.right.release();
+        self.eye_w = 0;
+        self.eye_h = 0;
         self.left = self.gpu.target_with(w, h, target.format)?;
         self.right = self.gpu.target_with(w, h, target.format)?;
         self.eye_w = w;

@@ -510,6 +510,8 @@ Result<int, string> _scene_post_run(*_ScenePostGpu self, *GpuEncoder enc, *GpuTe
         if (self.w != w || self.h != h) {
             self.a.release();
             self.b.release();
+            self.w = 0;
+            self.h = 0;
             self.a = self.gpu.target_with(w, h, WGPUTextureFormat_RGBA16Float)?;
             self.b = self.gpu.target_with(w, h, WGPUTextureFormat_RGBA16Float)?;
             self.w = w;

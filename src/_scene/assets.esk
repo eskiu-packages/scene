@@ -109,6 +109,7 @@ Result<int, string> Scene_set_skybox_faces(*Scene self, *Bitmap faces) {
     self.sky_faces.release();
     self.sky_faces = t;
     self.skybox = &self.sky_faces;
+    self._sky_own = self.skybox;
     self.sky_flip = true;
     self.sky_pano = false;
     return Ok<int, string>(0);
@@ -134,6 +135,7 @@ Result<int, string> Scene_load_sky_360(*Scene self, string path) {
     self.sky_faces.release();
     self.sky_faces = t;
     Scene_set_sky_360(self, &self.sky_faces);
+    self._sky_own = self.skybox;
     return Ok<int, string>(0);
 }
 
@@ -163,6 +165,7 @@ void Scene_free_mesh(*Scene self, int mesh) {
     m.vertex_count = 0;
     List_free(&m.cpu_positions);
     List_free(&m.cpu_indices);
+    List_free(&m._joint_boxes);
     for (i in 0..self._r.nodes.size) {
         if (self._r.nodes.data[i].bound_mesh == mesh) self._r.nodes.data[i].bound_mesh = -1;
     }
@@ -253,6 +256,21 @@ bool _scene_gltf_shown(*Gltf g, int gi) {
     return true;
 }
 
+// Whether a node of the model hangs from over 1000 others (the depth Gltf_world goes to) or
+// from itself.
+bool _scene_gltf_too_deep(*Gltf g) {
+    for (i in 0..g.nodes.size) {
+        int up = g.nodes.data[i].parent;
+        int depth = 0;
+        while (up >= 0 && up < g.nodes.size) {
+            depth++;
+            if (depth > 1000) return true;
+            up = g.nodes.data[up].parent;
+        }
+    }
+    return false;
+}
+
 void _scene_gltf_node(*Scene self, *Gltf g, *SceneGltf out, int gi, int parent, int default_mat) {
     if (gi < 0 || gi >= g.nodes.size || out.nodes.data[gi] != 0) return;
     *GltfNode gn = &g.nodes.data[gi];
@@ -335,8 +353,9 @@ void _scene_gltf_samplers(*Gltf g, *GltfMaterial gm, *SceneMaterial m) {
 // as textures, its materials as PBR materials (CONSTANT for KHR_materials_unlit), its
 // triangle primitives as meshes, and its scene's node tree, each primitive a child node of
 // its glTF node. The Gltf can be freed afterwards unless the model is animated with
-// SceneGltf_pose. Free the result with SceneGltf_free.
+// SceneGltf_pose. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
 Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
+    if (_scene_gltf_too_deep(g)) return Err<SceneGltf, string>("scene: the model's nodes are nested over 1000 deep");
     SceneGltf out;
     out.root = Scene_add_node(self, parent, "gltf");
     for (i in 0..g.images.size * 2) List_push(&out.textures, 0);
@@ -362,9 +381,17 @@ Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
         _scene_gltf_material_sync(&m, gm);
         List_push(&out.materials, Scene_add_material(self, m));
     }
-    SceneMaterial dm = scene_material(SCENE_PBR);
-    dm.roughness = 1.0;
-    int default_mat = Scene_add_material(self, dm);
+    // what the primitives without a material are drawn with, when there are any
+    int default_mat = 0;
+    for (i in 0..g.meshes.size) {
+        for (p in 0..g.meshes.data[i].primitives.size) {
+            int gm = g.meshes.data[i].primitives.data[p].material;
+            if (default_mat > 0 || (gm >= 0 && gm < g.materials.size)) continue;
+            SceneMaterial dm = scene_material(SCENE_PBR);
+            dm.roughness = 1.0;
+            default_mat = Scene_add_material(self, dm);
+        }
+    }
     for (i in 0..g.meshes.size) {
         List_push(&out.prim_start, out.meshes.size);
         *GltfMesh mesh = &g.meshes.data[i];
@@ -386,6 +413,8 @@ Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
         }
     }
     for (i in 0..g.roots.size) _scene_gltf_node(self, g, &out, g.roots.data[i], out.root, default_mat);
+    // after the file's own
+    if (default_mat > 0) List_push(&out.materials, default_mat);
     out.material_version = g.material_version;
     SceneGltf_pose(&out, self, g);
     return Ok<SceneGltf, string>(out);

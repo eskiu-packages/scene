@@ -174,6 +174,13 @@ struct SceneNode {
     List<Mat4> instances;
 }
 
+// The box of a skinned mesh's vertices one joint moves.
+struct _SceneJointBox {
+    bool used;
+    Vec3 min;
+    Vec3 max;
+}
+
 // A mesh on the GPU: its vertex and index buffers, the index count and the bounds of its
 // positions.
 struct SceneMesh {
@@ -192,12 +199,15 @@ struct SceneMesh {
     // a body shape fitted to the mesh is a sphere of half its longest side instead of a box
     // (scene_physics_auto, scene_physics_auto_compound), as ViroReact's for a ViroSphere
     bool fits_sphere;
+    // the box of the vertices each joint moves, in the mesh's space; empty without joints
+    List<_SceneJointBox> _joint_boxes;
 }
 
 // A glTF model added with Scene_add_gltf: root is the node holding it; nodes maps each glTF
 // node to its scene node (0 when it is outside the scene); meshes holds the scene mesh of
 // each glTF primitive, mesh by mesh (prim_start[m] is mesh m's first); materials and
-// textures the ids made for the file's materials and images.
+// textures the ids made for the file's materials and images (then one more material when a
+// primitive has none).
 struct SceneGltf {
     int root;
     List<int> nodes;
@@ -443,6 +453,8 @@ struct Scene {
     // ViroReact draws them (they go near to far otherwise)
     bool opaque_far_first;
     GpuTexture sky_faces;
+    // the skybox when it is sky_faces: an address to compare, never read
+    *GpuTexture _sky_own;
     bool sky_pano;
     Quat sky_rotation;
     *GpuIbl ibl;
@@ -471,6 +483,7 @@ struct Scene {
 }
 
 import "_scene/vertex.esk";
+import "_scene/bounds.esk";
 import "_scene/nodes.esk";
 import "_scene/assets.esk";
 import "_scene/gpu.esk";
