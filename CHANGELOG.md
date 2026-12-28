@@ -6,6 +6,11 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Only the materials and nodes that changed are sent to the GPU each frame, and nodes out of sight
+  are not prepared.
+
 ### Fixed
 
 - GIFs: an image larger than the file can fill, which crashed, and frames that would need over

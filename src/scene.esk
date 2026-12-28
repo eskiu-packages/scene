@@ -221,6 +221,14 @@ struct SceneGltf {
     int material_version;
 }
 
+struct _SceneDrawU {
+    Mat4 model;
+    Mat4 normal;
+    uint32[8] lights;
+    float[4] info;
+    float[4] morph;
+}
+
 struct _SceneNodeGpu {
     bool made;
     GpuBuffer uniforms;
@@ -229,6 +237,9 @@ struct _SceneNodeGpu {
     GpuBuffer weights;
     GpuBuffer instances;
     int bound_mesh;
+    // what the uniforms hold, once sent
+    bool sent;
+    _SceneDrawU last;
 }
 
 struct _SceneMatGpu {
@@ -247,6 +258,9 @@ struct _SceneMatGpu {
     bool mod_made;
     GpuBuffer mod_buffer;
     GpuBindGroup mod_group;
+    // what the uniforms hold, once sent
+    bool sent;
+    float[68] last;
 }
 
 // A shader program's bind layout (group 3: its uniforms, a sampler, its textures).
@@ -306,14 +320,6 @@ struct _SceneLightRec {
     float end;
     uint32 mask;
     int layer;
-}
-
-struct _SceneDrawU {
-    Mat4 model;
-    Mat4 normal;
-    uint32[8] lights;
-    float[4] info;
-    float[4] morph;
 }
 
 struct _SceneRenderer {

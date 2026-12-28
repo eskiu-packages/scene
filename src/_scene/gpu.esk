@@ -74,6 +74,7 @@ Result<int, string> _scene_material_gpu(*Scene self, int id) {
             g.samplers[k] = 0;
         }
         for (k in 0..6) g.bound[k] = -1;
+        g.sent = false;
         g.made = true;
     }
     for (k in 0..6) {
@@ -122,7 +123,11 @@ Result<int, string> _scene_material_gpu(*Scene self, int id) {
         f[6] = t.set == 1 ? 1.0 : 0.0;
     }
     u[27] = m.mix_vertex_color ? 1.0 : 0.0;
-    g.uniforms.write(0, &u, 272);
+    if (!g.sent || memcmp((*void)&g.last, (*void)&u, 272) != 0) {
+        g.uniforms.write(0, &u, 272);
+        g.last = u;
+        g.sent = true;
+    }
     if (m.shader > 0 && m.shader < self.shaders.size) _scene_material_mods(self, id)?;
     return Ok<int, string>(0);
 }
@@ -428,6 +433,7 @@ Result<int, string> _scene_node_gpu(*Scene self, int id) {
     g.group.buffer(0, &g.uniforms);
     for (b in 1..5) g.group.buffer((uint32)b, &self._r.no_storage);
     g.bound_mesh = -1;
+    g.sent = false;
     g.made = true;
     return Ok<int, string>(0);
 }

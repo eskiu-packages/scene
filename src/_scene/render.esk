@@ -411,6 +411,8 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
 
     for (i in 0..r.draws.size) {
         *_SceneDraw d = &r.draws.data[i];
+        // out of sight only its shadow can show
+        if (!d.in_view && shadows == 0) continue;
         _scene_node_gpu(self, d.node)?;
         *SceneNode n = &self.nodes.data[d.node];
         _SceneDrawU u;
@@ -427,7 +429,12 @@ Result<int, string> Scene_render_in(*Scene self, *GpuEncoder enc, WGPUTextureVie
         u.morph[1] = (float)targets;
         bool instanced = _scene_node_instances(self, d.node)?;
         u.morph[2] = instanced ? 1.0 : 0.0;
-        r.nodes.data[d.node].uniforms.write(0, &u, sizeof(_SceneDrawU));
+        *_SceneNodeGpu g = &r.nodes.data[d.node];
+        if (!g.sent || memcmp((*void)&g.last, (*void)&u, sizeof(_SceneDrawU)) != 0) {
+            g.uniforms.write(0, &u, sizeof(_SceneDrawU));
+            g.last = u;
+            g.sent = true;
+        }
     }
     for (i in 0..r.draws.size) r.mats.data[r.draws.data[i].material].freed = false;
     for (i in 0..self.materials.size) {
