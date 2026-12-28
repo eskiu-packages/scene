@@ -158,7 +158,11 @@ bool _gif_lzw(*_GifReader r, int min_size, *uint8 out, int count) {
     return written >= count;
 }
 
-// Decodes a GIF from len bytes at data.
+// The most memory the frames of one GIF take: each is a whole canvas in RGBA.
+const int64 kGifMaxBytes = 536870912;
+
+// Decodes a GIF from len bytes at data. Every frame is kept as a whole RGBA canvas; one whose
+// frames would need over 512 MB (kGifMaxBytes) fails.
 Result<Gif, string> gif_decode(*uint8 data, int64 len) {
     _GifReader r = _GifReader{data, len, 0, false};
     Gif g;
@@ -178,12 +182,14 @@ Result<Gif, string> gif_decode(*uint8 data, int64 len) {
         for (i in 0..global_n * 3) global[i] = (uint8)_gif_u8(&r);
     }
     int64 canvas_bytes = (int64)g.width * g.height * 4;
+    if (canvas_bytes > kGifMaxBytes) return Err<Gif, string>("gif: its frames need over 512 MB");
     *uint8 canvas = alloc<uint8>(canvas_bytes);
     *uint8 saved = alloc<uint8>(canvas_bytes);
     int disposal = 0;
     int delay_cs = 0;
     int transparent = -1;
     bool ok = true;
+    bool too_big = false;
     while (!r.bad) {
         int kind = _gif_u8(&r);
         if (kind == 0x3B) break;
@@ -236,8 +242,19 @@ Result<Gif, string> gif_decode(*uint8 data, int64 len) {
         }
         bool interlaced = (iflags & 0x40) != 0;
         int min_size = _gif_u8(&r);
-        int count = iw * ih;
-        *uint8 idx = alloc<uint8>((int64)count + 1);
+        // a code has at least 3 bits and gives at most 4096 pixels: an area the bytes left
+        // cannot fill is corrupt
+        int64 area = (int64)iw * ih;
+        if (area > (len - r.at) * 3 * 4096 || area > 16384 * 16384) {
+            ok = false;
+            break;
+        }
+        if ((int64)(g.frames.size + 1) * canvas_bytes > kGifMaxBytes) {
+            too_big = true;
+            break;
+        }
+        int count = (int)area;
+        *uint8 idx = alloc<uint8>(area + 1);
         if (!_gif_lzw(&r, min_size, idx, count)) {
             free(idx);
             ok = false;
@@ -302,6 +319,10 @@ Result<Gif, string> gif_decode(*uint8 data, int64 len) {
     }
     free(canvas);
     free(saved);
+    if (too_big) {
+        Gif_free(&g);
+        return Err<Gif, string>("gif: its frames need over 512 MB");
+    }
     if (g.frames.size == 0) {
         Gif_free(&g);
         return Err<Gif, string>(ok ? "gif: no images" : "gif: corrupt data");

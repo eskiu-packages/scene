@@ -39,6 +39,9 @@ Result<int, string> run() {
     check("total time", Gif_duration(&g) > 0.4499 && Gif_duration(&g) < 0.4501);
     uint8[4] junk = {1, 2, 3, 4};
     check("not a GIF", !gif_decode(&junk[0], 4).ok);
+    // 35 bytes with an image of 65535 x 65535; 3 KB with 200 frames of 4000 x 4000
+    check("an area the file cannot fill", !gif_load("tests/data/gif_area.gif").ok);
+    check("frames over 512 MB", !gif_load("tests/data/gif_frames.gif").ok);
 
     Gpu gpu = gpu_open()?;
     defer gpu.release();
