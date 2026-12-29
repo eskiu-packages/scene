@@ -446,8 +446,11 @@ float _sp_factor(*SceneParticleModifier m, *_SceneParticle p) {
 Result<int, string> SceneParticleEmitter_update(*SceneParticleEmitter self, *Scene scene, double time) {
     Scene_stage_begin(scene, SCENE_STAGE_PARTICLES);
     defer Scene_stage_end(scene, SCENE_STAGE_PARTICLES);
-    Scene_update(scene);
     if (self.node < 0 || self.node >= scene.nodes.size || !scene.nodes.data[self.node].alive) return Ok<int, string>(0);
+    // only the emitter's node and the camera are read, not the whole tree
+    int camera = scene.camera;
+    bool sees = camera >= 0 && camera < scene.nodes.size && scene.nodes.data[camera].alive;
+    if (!_scene_update_path(scene, self.node) || (sees && !_scene_update_path(scene, camera))) Scene_update(scene);
     self._world = scene.nodes.data[self.node].world;
     if (self.paused) {
         if (self._pause_at == 0.0) self._pause_at = time;
