@@ -8,6 +8,7 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
+- `Scene_add_gltf` uses the pictures `Gltf_decode_images` decoded ahead.
 - A body on a triangle mesh is checked against the triangles near it, not all of them: a ball on a
   mesh of 647,000 took 3.3 ms a step and now 0.01 (Apple M4 Pro).
 - Only the materials and nodes that changed are sent to the GPU each frame, and nodes out of sight

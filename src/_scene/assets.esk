@@ -214,11 +214,15 @@ int _scene_gltf_texture(*Scene self, *Gltf g, *SceneGltf out, int ref, bool srgb
     if (out.textures.data[slot] != 0) return out.textures.data[slot];
     *GltfImage img = &g.images.data[image];
     if (img.data == null || img.len == 0) return 0;
-    Result<Bitmap, string> dec = image_decode(img.data, img.len);
-    if (!dec.ok) return 0;
-    Bitmap pic = dec.value;
+    bool ready = img.pixels.rgba != null;
+    Bitmap pic = img.pixels;
+    if (!ready) {
+        Result<Bitmap, string> dec = image_decode(img.data, img.len);
+        if (!dec.ok) return 0;
+        pic = dec.value;
+    }
     Result<int, string> t = Scene_image_texture(self, &pic, srgb);
-    Bitmap_free(&pic);
+    if (!ready) Bitmap_free(&pic);
     if (!t.ok) return 0;
     out.textures.data[slot] = t.value;
     return t.value;
@@ -353,7 +357,8 @@ void _scene_gltf_samplers(*Gltf g, *GltfMaterial gm, *SceneMaterial m) {
 // as textures, its materials as PBR materials (CONSTANT for KHR_materials_unlit), its
 // triangle primitives as meshes, and its scene's node tree, each primitive a child node of
 // its glTF node. The Gltf can be freed afterwards unless the model is animated with
-// SceneGltf_pose. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
+// SceneGltf_pose. Images Gltf_decode_images decoded are not decoded again, and their pixels are
+// freed here. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
 Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
     if (_scene_gltf_too_deep(g)) return Err<SceneGltf, string>("scene: the model's nodes are nested over 1000 deep");
     SceneGltf out;
@@ -381,6 +386,7 @@ Result<SceneGltf, string> Scene_add_gltf(*Scene self, *Gltf g, int parent) {
         _scene_gltf_material_sync(&m, gm);
         List_push(&out.materials, Scene_add_material(self, m));
     }
+    for (i in 0..g.images.size) Bitmap_free(&g.images.data[i].pixels);
     // what the primitives without a material are drawn with, when there are any
     int default_mat = 0;
     for (i in 0..g.meshes.size) {

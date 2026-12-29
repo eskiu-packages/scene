@@ -738,7 +738,8 @@ Adds a glTF model (from gltf_load, `<gpu/gltf>`, or obj_load) under parent: its 
 as textures, its materials as PBR materials (CONSTANT for KHR_materials_unlit), its
 triangle primitives as meshes, and its scene's node tree, each primitive a child node of
 its glTF node. The Gltf can be freed afterwards unless the model is animated with
-SceneGltf_pose. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
+SceneGltf_pose. Images Gltf_decode_images decoded are not decoded again, and their pixels are
+freed here. Fails for nodes nested over 1000 deep. Free the result with SceneGltf_free.
 
 ### SceneGltf_pose
 
