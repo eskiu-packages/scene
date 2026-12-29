@@ -19,6 +19,8 @@
 // Static and kinematic bodies follow their nodes. Collisions use contact manifolds (box
 // against box by separating axes and face clipping, spheres exactly) solved by sequential
 // impulses; motion is plausible and stable, not step-for-step identical to Bullet's.
+// A dynamic body that would pass a static or kinematic one within a step stops where it
+// reached it and collides there in the next step; dynamic bodies can still pass each other.
 
 import <mem>;
 import <list>;
@@ -51,9 +53,19 @@ struct ScenePhysicsPart {
     *_PhTriangles tris;
 }
 
-// A triangle mesh part's triangles, three corners each, around the part's offset.
+// A triangle mesh part's triangles, three corners each, around the part's offset. A mesh of
+// many has them sorted into a grid by their centers (_physics/grid.esk).
 struct _PhTriangles {
     List<Vec3> corners;
+    int nx;
+    int ny;
+    int nz;
+    Vec3 lo;
+    Vec3 cell;
+    // how far a triangle reaches from its center
+    Vec3 reach;
+    // where each cell's triangles begin, and the end
+    List<int> starts;
 }
 
 // A collision shape: one or more parts. compound weighs parts by volume for the center of
@@ -104,7 +116,9 @@ ScenePhysicsShape scene_physics_triangles(*Vec3 corners, int count) {
     }
     Vec3 mid = (lo + hi) * 0.5;
     *_PhTriangles t = alloc<_PhTriangles>(1);
+    List_reserve(&t.corners, count / 3 * 3);
     for (i in 0..count / 3 * 3) List_push(&t.corners, corners[i] - mid);
+    _ph_grid_build(t);
     Vec3 size = hi - lo;
     if (size.x < 0.001) size.x = 0.001;
     if (size.y < 0.001) size.y = 0.001;
@@ -292,6 +306,7 @@ struct ScenePhysicsWorld {
     List<ScenePhysicsBody> bodies;
     List<_PhContact> _contacts;
     List<int> _live;
+    List<int> _near;
     double _last;
     double _carry;
     bool _started;
@@ -470,6 +485,7 @@ void _ph_scale_shape(*Scene scene, int node, *ScenePhysicsShape shape) {
                 Vec3 c = p.tris.corners.data[k];
                 p.tris.corners.data[k] = Vec3{c.x * s.x, c.y * s.y, c.z * s.z};
             }
+            if (s.x != 1.0 || s.y != 1.0 || s.z != 1.0) _ph_grid_build(p.tris);
         }
         p.offset = Vec3{p.offset.x * s.x, p.offset.y * s.y, p.offset.z * s.z};
     }
@@ -481,6 +497,7 @@ void _ph_free_shape(*ScenePhysicsShape s) {
         *_PhTriangles t = s.parts.data[k].tris;
         if (t != null) {
             t.corners.free();
+            t.starts.free();
             free((*void)t);
         }
     }
@@ -657,5 +674,7 @@ void ScenePhysicsWorld_on_collision(*ScenePhysicsWorld self, int id, escaping fn
 
 // --- collision ---
 
+import "_physics/grid.esk";
 import "_physics/collide.esk";
+import "_physics/sweep.esk";
 import "_physics/solve.esk";

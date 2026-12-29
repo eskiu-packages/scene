@@ -1,0 +1,109 @@
+// _physics/sweep.esk: fast bodies stop at surfaces (part of physics.esk, which imports it in
+// order). A step only looks at where it leaves a body, so one that moves further than half its
+// size could end up behind a thin wall, or a room's mesh, which has no thickness.
+
+// How far along motion (0 to 1) a sphere of radius r from `from` reaches a surface it really
+// goes into; `closest` gives the surface's nearest point to a place. 1 when it does not. One it
+// goes less than `into` deep toward does not count: it only slides along it.
+float _ph_reach_time(Vec3 from, Vec3 motion, float r, float into, fn(Vec3)->Vec3 closest) {
+    float length = motion.length();
+    float t = 0.0;
+    // conservative advancement: each time as far as the nearest point is away
+    for (k in 0..32) {
+        Vec3 c = from + motion * t;
+        Vec3 d = c - closest(c);
+        float dist = d.length();
+        if (dist < 1e-6) return 1.0;
+        float gap = dist - r;
+        if (gap < r * 0.01) return -motion.dot(d / dist) < into ? 1.0 : t;
+        t += gap / length;
+        if (t >= 1.0) return 1.0;
+    }
+    return t;
+}
+
+Vec3 _ph_clamp_to(Vec3 p, Vec3 h) {
+    return Vec3{p.x < -h.x ? -h.x : (p.x > h.x ? h.x : p.x), p.y < -h.y ? -h.y : (p.y > h.y ? h.y : p.y),
+        p.z < -h.z ? -h.z : (p.z > h.z ? h.z : p.z)};
+}
+
+// The same against a part of a body.
+float _ph_reach_part(*ScenePhysicsWorld self, _PhPart p, Vec3 from, Vec3 motion, float r, float into) {
+    Quat inv = p.rot.conjugate();
+    Vec3 f = inv.rotate(from - p.center);
+    Vec3 m = inv.rotate(motion);
+    if (p.kind == _PH_SPHERE) {
+        float radius = p.radius;
+        return _ph_reach_time(f, m, r, into, Vec3(Vec3 c) {
+            return c * (radius / (c.length() + 1e-9));
+        });
+    }
+    if (p.kind == _PH_BOX) {
+        Vec3 h = p.half;
+        return _ph_reach_time(f, m, r, into, Vec3(Vec3 c) {
+            return _ph_clamp_to(c, h);
+        });
+    }
+    Vec3 e = f + m;
+    Vec3 pad = Vec3{r, r, r};
+    Vec3 lo = Vec3{f.x < e.x ? f.x : e.x, f.y < e.y ? f.y : e.y, f.z < e.z ? f.z : e.z} - pad;
+    Vec3 hi = Vec3{f.x > e.x ? f.x : e.x, f.y > e.y ? f.y : e.y, f.z > e.z ? f.z : e.z} + pad;
+    _ph_grid_near(p.tris, lo, hi, &self._near);
+    float best = 1.0;
+    for (k in 0..self._near.size) {
+        int i = self._near.data[k];
+        Vec3 v0 = p.tris.corners.data[i * 3];
+        Vec3 v1 = p.tris.corners.data[i * 3 + 1];
+        Vec3 v2 = p.tris.corners.data[i * 3 + 2];
+        float t = _ph_reach_time(f, m, r, into, Vec3(Vec3 c) {
+            return _ph_closest_on_triangle(c, v0, v1, v2);
+        });
+        if (t < best) best = t;
+    }
+    return best;
+}
+
+// The share of motion a sphere of radius r at `from` makes before a static or kinematic body.
+float _ph_reach_live(*ScenePhysicsWorld self, Vec3 from, Vec3 motion, float r, float into) {
+    float length = motion.length();
+    float best = 1.0;
+    for (k in 0..self._live.size) {
+        *ScenePhysicsBody o = &self.bodies.data[self._live.data[k]];
+        if (o.type == SCENE_BODY_DYNAMIC) continue;
+        if ((o._pos - from).length() > _ph_bound_radius(o) + length + r) continue;
+        for (q in 0..o.shape.parts.size) {
+            float t = _ph_reach_part(self, _ph_world_part(o, &o.shape.parts.data[q]), from, motion, r, into);
+            if (t < best) best = t;
+        }
+    }
+    return best;
+}
+
+// The share of motion (0 to 1) body id makes before it reaches a static or kinematic body.
+float _ph_free_motion(*ScenePhysicsWorld self, int id, Vec3 motion) {
+    *ScenePhysicsBody b = &self.bodies.data[id];
+    float length = motion.length();
+    if (!(length > 1e-6)) return 1.0;
+    float best = 1.0;
+    for (i in 0..b.shape.parts.size) {
+        *ScenePhysicsPart part = &b.shape.parts.data[i];
+        if (part.kind == _PH_MESH) continue;
+        float half = part.size.x;
+        if (part.kind == _PH_BOX) {
+            if (part.size.y < half) half = part.size.y;
+            if (part.size.z < half) half = part.size.z;
+            half = half * 0.5;
+        }
+        if (!(half > 0.0)) continue;
+        Vec3 from = _ph_world_part(b, part).center;
+        // its core never enters a surface, however slow: a small box that lands on a corner
+        // turns, and its middle would go on through
+        float t = _ph_reach_live(self, from, motion, half * 0.3, 1e-7);
+        if (t < best) best = t;
+        // a fast one stops where it touches: a little inside, where the next step sees it
+        if (length < half * 0.5) continue;
+        t = _ph_reach_live(self, from, motion, half * 0.7, half * 0.5);
+        if (t < best) best = t;
+    }
+    return best;
+}

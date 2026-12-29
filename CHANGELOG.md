@@ -8,11 +8,16 @@ All notable changes to this package are documented here. The format follows
 
 ### Changed
 
+- A body on a triangle mesh is checked against the triangles near it, not all of them: a ball on a
+  mesh of 647,000 took 3.3 ms a step and now 0.01 (Apple M4 Pro).
 - Only the materials and nodes that changed are sent to the GPU each frame, and nodes out of sight
   are not prepared.
 
 ### Fixed
 
+- Fast and small bodies stop at static and kinematic ones, also at a triangle mesh, which has no
+  thickness: of 45 balls of 5 cm dropped from 0.5 to 2 m on a room's floor, 29 fell through; now
+  none. Dynamic bodies can still pass each other.
 - GIFs: an image larger than the file can fill, which crashed, and frames that would need over
   512 MB (`kGifMaxBytes`) are errors.
 - A render target the GPU refuses no longer leaves the scene unable to draw: the next size makes

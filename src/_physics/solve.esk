@@ -205,7 +205,8 @@ void _ph_step(*ScenePhysicsWorld self, *Scene scene, double dt) {
         *ScenePhysicsBody b = &self.bodies.data[i];
         if (!_ph_moves(b) || b.sleeping) continue;
         if (b._velocity_mode == 2) b.linear_velocity = b._set_velocity;
-        b._pos = b._pos + b.linear_velocity * h;
+        Vec3 motion = b.linear_velocity * h;
+        b._pos = b._pos + motion * _ph_free_motion(self, i, motion);
         Vec3 w = b.angular_velocity;
         float wl = w.length();
         if (wl > 1e-9) b._rot = (quat_axis_angle(w / wl, wl * h) * b._rot).normalize();
@@ -517,5 +518,6 @@ void ScenePhysicsWorld_free(*ScenePhysicsWorld self) {
     self.bodies.free();
     self._contacts.free();
     self._live.free();
+    self._near.free();
     self._old.free();
 }

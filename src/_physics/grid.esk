@@ -1,0 +1,108 @@
+// _physics/grid.esk: the grid a triangle mesh is looked up in, so that a body meets the
+// triangles near it and not all of a room's (part of physics.esk, which imports it in order).
+
+// Under this many triangles they are all looked at.
+const int _PH_GRID_FROM = 64;
+
+int _ph_grid_cell(float v, float lo, float cell, int n) {
+    int i = (int)((v - lo) / cell);
+    return i < 0 ? 0 : (i >= n ? n - 1 : i);
+}
+
+float _ph_far(float a, float b, float c, float mid) {
+    float d = a > mid ? a - mid : mid - a;
+    float e = b > mid ? b - mid : mid - b;
+    float f = c > mid ? c - mid : mid - c;
+    if (e > d) d = e;
+    return f > d ? f : d;
+}
+
+// Sorts the triangles into cells by their centers (again after the corners change).
+void _ph_grid_build(*_PhTriangles t) {
+    t.nx = 0;
+    t.starts.clear();
+    int n = t.corners.size / 3;
+    if (n < _PH_GRID_FROM) return;
+    List<Vec3> mids;
+    defer mids.free();
+    List_reserve(&mids, n);
+    Vec3 lo = Vec3{1e30, 1e30, 1e30};
+    Vec3 hi = Vec3{-1e30, -1e30, -1e30};
+    Vec3 reach;
+    for (i in 0..n) {
+        Vec3 a = t.corners.data[i * 3];
+        Vec3 b = t.corners.data[i * 3 + 1];
+        Vec3 c = t.corners.data[i * 3 + 2];
+        Vec3 m = (a + b + c) / 3.0;
+        List_push(&mids, m);
+        lo = Vec3{m.x < lo.x ? m.x : lo.x, m.y < lo.y ? m.y : lo.y, m.z < lo.z ? m.z : lo.z};
+        hi = Vec3{m.x > hi.x ? m.x : hi.x, m.y > hi.y ? m.y : hi.y, m.z > hi.z ? m.z : hi.z};
+        Vec3 r = Vec3{_ph_far(a.x, b.x, c.x, m.x), _ph_far(a.y, b.y, c.y, m.y), _ph_far(a.z, b.z, c.z, m.z)};
+        reach = Vec3{r.x > reach.x ? r.x : reach.x, r.y > reach.y ? r.y : reach.y, r.z > reach.z ? r.z : reach.z};
+    }
+    // cubes, about as many along the longest side as the triangles of a surface have
+    Vec3 size = hi - lo;
+    float longest = size.x > size.y ? size.x : size.y;
+    if (size.z > longest) longest = size.z;
+    // a corner that is not a number, or everything in one place: no grid
+    if (!(longest > 1e-6) || !(longest < 1e9)) return;
+    int along = (int)sqrt((double)n / 4.0);
+    along = along < 4 ? 4 : (along > 64 ? 64 : along);
+    float side = longest / (float)along;
+    t.lo = lo;
+    t.cell = Vec3{side, side, side};
+    t.reach = reach;
+    int nx = _ph_grid_cell(hi.x, lo.x, side, along) + 1;
+    int ny = _ph_grid_cell(hi.y, lo.y, side, along) + 1;
+    int nz = _ph_grid_cell(hi.z, lo.z, side, along) + 1;
+    int cells = nx * ny * nz;
+    List_resize(&t.starts, cells + 1);
+    for (i in 0..cells + 1) t.starts.data[i] = 0;
+    List<int> cell_of;
+    defer cell_of.free();
+    List_reserve(&cell_of, n);
+    for (i in 0..n) {
+        Vec3 m = mids.data[i];
+        int c = (_ph_grid_cell(m.z, lo.z, side, nz) * ny + _ph_grid_cell(m.y, lo.y, side, ny)) * nx + _ph_grid_cell(m.x, lo.x, side, nx);
+        List_push(&cell_of, c);
+        t.starts.data[c + 1]++;
+    }
+    for (i in 0..cells) t.starts.data[i + 1] += t.starts.data[i];
+    List<int> next;
+    defer next.free();
+    List_reserve(&next, cells);
+    for (i in 0..cells) List_push(&next, t.starts.data[i]);
+    List<Vec3> sorted;
+    List_resize(&sorted, n * 3);
+    for (i in 0..n) {
+        int at = next.data[cell_of.data[i]];
+        next.data[cell_of.data[i]] = at + 1;
+        for (k in 0..3) sorted.data[at * 3 + k] = t.corners.data[i * 3 + k];
+    }
+    t.corners.free();
+    t.corners = sorted;
+    t.nx = nx;
+    t.ny = ny;
+    t.nz = nz;
+}
+
+// The triangles that may reach into the box from lo to hi (in the mesh's space), onto out.
+void _ph_grid_near(*_PhTriangles t, Vec3 lo, Vec3 hi, *List<int> out) {
+    List_clear(out);
+    if (t.nx == 0) {
+        for (i in 0..t.corners.size / 3) List_push(out, i);
+        return;
+    }
+    Vec3 a = lo - t.reach;
+    Vec3 b = hi + t.reach;
+    Vec3 end = t.lo + Vec3{t.cell.x * (float)t.nx, t.cell.y * (float)t.ny, t.cell.z * (float)t.nz};
+    if (b.x < t.lo.x || b.y < t.lo.y || b.z < t.lo.z || a.x > end.x || a.y > end.y || a.z > end.z) return;
+    int x0 = _ph_grid_cell(a.x, t.lo.x, t.cell.x, t.nx);
+    int x1 = _ph_grid_cell(b.x, t.lo.x, t.cell.x, t.nx);
+    for (z in _ph_grid_cell(a.z, t.lo.z, t.cell.z, t.nz).._ph_grid_cell(b.z, t.lo.z, t.cell.z, t.nz) + 1) {
+        for (y in _ph_grid_cell(a.y, t.lo.y, t.cell.y, t.ny).._ph_grid_cell(b.y, t.lo.y, t.cell.y, t.ny) + 1) {
+            int row = (z * t.ny + y) * t.nx;
+            for (i in t.starts.data[row + x0]..t.starts.data[row + x1 + 1]) List_push(out, i);
+        }
+    }
+}

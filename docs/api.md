@@ -3121,6 +3121,8 @@ frame), as ViroReact's does, and writes dynamic bodies' transforms to their node
 Static and kinematic bodies follow their nodes. Collisions use contact manifolds (box
 against box by separating axes and face clipping, spheres exactly) solved by sequential
 impulses; motion is plausible and stable, not step-for-step identical to Bullet's.
+A dynamic body that would pass a static or kinematic one within a step stops where it
+reached it and collides there in the next step; dynamic bodies can still pass each other.
 
 ### SCENE_BODY_STATIC, SCENE_BODY_KINEMATIC, SCENE_BODY_DYNAMIC
 

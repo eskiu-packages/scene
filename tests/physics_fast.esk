@@ -1,0 +1,165 @@
+// Fast and small bodies stop at what does not move: a floor of triangles as a scanned room's, a
+// thin wall, and a mesh big enough for the grid to matter gives the same as a small one.
+import <io>;
+import <mem>;
+import <libc>;
+import <gpu>;
+import <gpu/math>;
+import <scene>;
+import <scene/physics>;
+
+int fails = 0;
+
+void check(string what, bool ok) {
+    if (!ok) {
+        printf("FAIL %s\n", what);
+        fails++;
+    }
+}
+
+void run_for(*ScenePhysicsWorld w, *Scene scene, *double t, int frames) {
+    for (i in 0..frames) {
+        *t += 1.0 / 60.0;
+        w.update(scene, *t);
+    }
+}
+
+// A floor of 10 cm squares at y = 0, side squares each way.
+ScenePhysicsShape floor_mesh(int side) {
+    List<Vec3> c;
+    defer c.free();
+    float from = -(float)side * 0.05;
+    for (x in 0..side) for (z in 0..side) {
+        float a = from + (float)x * 0.1;
+        float b = from + (float)z * 0.1;
+        List_push(&c, Vec3{a, 0.0, b});
+        List_push(&c, Vec3{a, 0.0, b + 0.1});
+        List_push(&c, Vec3{a + 0.1, 0.0, b + 0.1});
+        List_push(&c, Vec3{a, 0.0, b});
+        List_push(&c, Vec3{a + 0.1, 0.0, b + 0.1});
+        List_push(&c, Vec3{a + 0.1, 0.0, b});
+    }
+    return scene_physics_triangles(c.data, c.size);
+}
+
+// How many of 45 balls or boxes of size, dropped from 0.5 to 2 m, end under the floor.
+int fallen(*Scene scene, bool ball, float size) {
+    ScenePhysicsWorld w = scene_physics();
+    defer w.free();
+    double t = 0.0;
+    int floor = scene.add_node(0, "floor");
+    w.add(scene, floor, SCENE_BODY_STATIC, 0.0, floor_mesh(40));
+    List<int> nodes;
+    defer nodes.free();
+    for (i in 0..45) {
+        int n = scene.add_node(0, "thing");
+        scene.node(n).position = Vec3{(float)(i % 9) * 0.4 - 1.63, 0.5 + 1.5 * (float)i / 44.0, (float)(i / 9) * 0.6 - 1.27};
+        scene.node(n).rotation = quat_axis_angle(Vec3{0.3, 1.0, 0.2}.normalize(), (float)i * 0.37);
+        w.add(scene, n, SCENE_BODY_DYNAMIC, 1.0, ball ? scene_physics_sphere(size * 0.5) : scene_physics_box(Vec3{size, size, size}));
+        List_push(&nodes, n);
+    }
+    w.update(scene, t);
+    run_for(&w, scene, &t, 180);
+    int under = 0;
+    for (i in 0..nodes.size) {
+        if (scene.node(nodes.data[i]).position.y < -0.01) under++;
+    }
+    return under;
+}
+
+Result<int, string> run() {
+    Gpu gpu = gpu_open()?;
+    defer gpu.release();
+    Scene scene = gpu.scene()?;
+    defer scene.release();
+
+    float[4] sizes = {0.03, 0.05, 0.1, 0.2};
+    for (i in 0..4) {
+        int balls = fallen(&scene, true, sizes[i]);
+        int boxes = fallen(&scene, false, sizes[i]);
+        printf("%.0f cm: %d of 45 balls and %d of 45 boxes fell through\n", (double)sizes[i] * 100.0, balls, boxes);
+        check("balls stay on the floor", balls == 0);
+        check("boxes stay on the floor", boxes <= (i == 0 ? 2 : 0));
+    }
+
+    // a ball at 40 m/s against a wall 2 cm thick, and against a ball that does not move
+    ScenePhysicsWorld w = scene_physics();
+    w.gravity = Vec3{0.0, 0.0, 0.0};
+    double t = 0.0;
+    int wall = scene.add_node(0, "wall");
+    w.add(&scene, wall, SCENE_BODY_STATIC, 0.0, scene_physics_box(Vec3{0.02, 2.0, 2.0}));
+    int post = scene.add_node(0, "post");
+    scene.node(post).position = Vec3{0.0, 5.0, 0.0};
+    w.add(&scene, post, SCENE_BODY_KINEMATIC, 0.0, scene_physics_sphere(0.05));
+    int[2] shot;
+    for (i in 0..2) {
+        shot[i] = scene.add_node(0, "shot");
+        scene.node(shot[i]).position = Vec3{-3.1, 5.0 * (float)i, 0.0};
+        int b = w.add(&scene, shot[i], SCENE_BODY_DYNAMIC, 1.0, scene_physics_sphere(0.05));
+        w.set_velocity(b, Vec3{40.0, 0.0, 0.0}, false);
+    }
+    // one that passes over the wall's top, 1 cm clear, is not held back
+    int over = scene.add_node(0, "over");
+    scene.node(over).position = Vec3{-3.1, 1.06, 0.0};
+    w.set_velocity(w.add(&scene, over, SCENE_BODY_DYNAMIC, 1.0, scene_physics_sphere(0.05)), Vec3{40.0, 0.0, 0.0}, false);
+    w.update(&scene, 0.0);
+    run_for(&w, &scene, &t, 30);
+    check("a shot stops at a thin wall", scene.node(shot[0]).position.x < 0.0);
+    check("a shot stops at a ball", scene.node(shot[1]).position.x < 0.0);
+    check("a shot over the wall goes on", scene.node(over).position.x > 10.0);
+    w.free();
+
+    // 80,000 triangles: a ball rolls on them as on two, and a step looks at few of them
+    w = scene_physics();
+    t = 0.0;
+    int big = scene.add_node(0, "big");
+    int fb = w.add(&scene, big, SCENE_BODY_STATIC, 0.0, floor_mesh(200));
+    *_PhTriangles tris = w.body(fb).shape.parts.data[0].tris;
+    List<int> near;
+    _ph_grid_near(tris, Vec3{1.0, -0.1, 1.0}, Vec3{1.2, 0.1, 1.2}, &near);
+    int reaching = 0;
+    for (i in 0..tris.corners.size / 3) {
+        bool in_x = false;
+        bool in_z = false;
+        Vec3 a = tris.corners.data[i * 3];
+        Vec3 c = tris.corners.data[i * 3 + 1];
+        Vec3 d = tris.corners.data[i * 3 + 2];
+        float x0 = (float)fmin(a.x, fmin(c.x, d.x));
+        float x1 = (float)fmax(a.x, fmax(c.x, d.x));
+        float z0 = (float)fmin(a.z, fmin(c.z, d.z));
+        float z1 = (float)fmax(a.z, fmax(c.z, d.z));
+        in_x = x1 >= 1.0 && x0 <= 1.2;
+        in_z = z1 >= 1.0 && z0 <= 1.2;
+        if (!in_x || !in_z) continue;
+        reaching++;
+        bool found = false;
+        for (k in 0..near.size) {
+            if (near.data[k] == i) found = true;
+        }
+        if (!found) check("the grid gives every triangle that reaches in", false);
+    }
+    check("and there are some", reaching > 0);
+    check("and few others", near.size < 400);
+    near.free();
+    int roll = scene.add_node(0, "roll");
+    scene.node(roll).position = Vec3{-2.0, 0.1, 0.03};
+    w.set_velocity(w.add(&scene, roll, SCENE_BODY_DYNAMIC, 1.0, scene_physics_sphere(0.1)), Vec3{8.0, 0.0, 0.0}, false);
+    w.update(&scene, 0.0);
+    run_for(&w, &scene, &t, 30);
+    Vec3 at = scene.node(roll).position;
+    printf("rolled to %.3f %.3f %.3f\n", (double)at.x, (double)at.y, (double)at.z);
+    check("a fast ball rolls along the floor", at.x > 0.4 && at.y > 0.09 && at.y < 0.2);
+    w.free();
+    return Ok<int, string>(0);
+}
+
+int main() {
+    Result<int, string> r = run();
+    if (!r.ok) {
+        printf("FAIL %s\n", r.error);
+        return 1;
+    }
+    if (fails > 0) return 1;
+    printf("physics_fast: ok\n");
+    return 0;
+}

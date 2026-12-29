@@ -281,7 +281,10 @@ void _ph_sphere_mesh(*ScenePhysicsWorld self, int a, int b, _PhPart s, _PhPart m
     Quat inv = m.rot.conjugate();
     Vec3 c = inv.rotate(s.center - m.center);
     float r = s.radius;
-    for (t in 0..m.tris.corners.size / 3) {
+    Vec3 pad = Vec3{r, r, r};
+    _ph_grid_near(m.tris, c - pad, c + pad, &self._near);
+    for (k in 0..self._near.size) {
+        int t = self._near.data[k];
         Vec3 v0 = m.tris.corners.data[t * 3];
         Vec3 v1 = m.tris.corners.data[t * 3 + 1];
         Vec3 v2 = m.tris.corners.data[t * 3 + 2];
@@ -301,7 +304,11 @@ void _ph_box_mesh(*ScenePhysicsWorld self, int a, int b, _PhPart bx, _PhPart m) 
     Quat to_box = bx.rot.conjugate();
     Vec3 h = bx.half;
     float reach = h.length();
-    for (t in 0..m.tris.corners.size / 3) {
+    Vec3 at = m.rot.conjugate().rotate(bx.center - m.center);
+    Vec3 pad = Vec3{reach, reach, reach};
+    _ph_grid_near(m.tris, at - pad, at + pad, &self._near);
+    for (near in 0..self._near.size) {
+        int t = self._near.data[near];
         Vec3[3] v;
         for (k in 0..3) v[k] = to_box.rotate(m.center + m.rot.rotate(m.tris.corners.data[t * 3 + k]) - bx.center);
         Vec3 tn = (v[1] - v[0]).cross(v[2] - v[0]);
