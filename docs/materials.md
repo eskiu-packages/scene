@@ -135,6 +135,9 @@ scene.add_object(placed, plane_mesh, scene.add_material(floor));
 colors near that color transparent, for a video shot on a green screen: the material's
 diffuse color (texture times color) is compared with the key in the chroma plane of YCrCb,
 and from 0.1 to 0.2 away it fades from transparent to opaque, as ViroReact's modifier does.
+`chroma_key_threshold` (0.1) is where the fade starts and `chroma_key_smoothing` (0.1) how
+much further it goes: raise the first when some of the background stays, and lower it when
+other colors disappear.
 The material is drawn blended.
 
 ```eskiu

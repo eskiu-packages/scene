@@ -132,6 +132,9 @@ struct SceneMaterial {
     bool shadow_catcher;
     bool chroma_key;
     Vec3 chroma_key_color;
+    // how far from the key a color still disappears, and how much further it fades (0.1 and 0.1)
+    float chroma_key_threshold;
+    float chroma_key_smoothing;
     bool no_color_write;
     int color_write_mask;
     // with post.bloom, glows (ViroReact's bloomThreshold): once any material in view is
@@ -186,7 +189,8 @@ const int SCENE_FILTER_NEAREST = 1;
 SceneMaterial scene_material(int lighting) {
     return SceneMaterial{lighting: lighting, diffuse: Vec4{1.0, 1.0, 1.0, 1.0}, diffuse_intensity: 1.0,
         specular: Vec3{1.0, 1.0, 1.0}, shininess: 32.0, normal_scale: 1.0, roughness: 0.5,
-        occlusion_strength: 1.0, alpha_cutoff: 0.5, blend_mode: SCENE_BLEND_ALPHA};
+        occlusion_strength: 1.0, alpha_cutoff: 0.5, blend_mode: SCENE_BLEND_ALPHA,
+        chroma_key_threshold: 0.1, chroma_key_smoothing: 0.1};
 }
 
 // SceneMaterial.color_write_mask's channels.
@@ -303,8 +307,9 @@ bool scene_key_chroma(int key) {
     return (key / 32768) % 2 == 1;
 }
 
-// ViroReact's chroma key modifier: colors near the key (in YCrCb's chroma plane, 0.1 to 0.2
-// away) fade to transparent; the key is in mat.extra.yzw.
+// ViroReact's chroma key modifier: colors near the key (in YCrCb's chroma plane) are
+// transparent and fade to opaque; the key is in mat.extra.yzw, how near in tf[3].w and how much
+// further they fade in tf[5].w, which the texture coordinates leave free.
 string _scene_chroma_wgsl =
     "    {\n"
     "        let key = mat.extra.yzw;\n"
@@ -312,7 +317,7 @@ string _scene_chroma_wgsl =
     "        let mkey = vec2<f32>(0.7132 * (key.r - my), 0.5647 * (key.b - my));\n"
     "        let c = s.base;\n"
     "        let y = 0.2989 * c.r + 0.5866 * c.g + 0.1145 * c.b;\n"
-    "        let k = smoothstep(0.1, 0.2, distance(vec2<f32>(0.7132 * (c.r - y), 0.5647 * (c.b - y)), mkey));\n"
+    "        let k = smoothstep(mat.tf[3].w, mat.tf[3].w + mat.tf[5].w, distance(vec2<f32>(0.7132 * (c.r - y), 0.5647 * (c.b - y)), mkey));\n"
     "        s.base = vec4<f32>(c.rgb * k, k);\n"
     "    }\n";
 

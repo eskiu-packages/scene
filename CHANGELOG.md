@@ -6,6 +6,10 @@ All notable changes to this package are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `SceneMaterial.chroma_key_threshold` and `chroma_key_smoothing`: how much a chroma key removes.
+
 ### Changed
 
 - `Scene_add_gltf` uses the pictures `Gltf_decode_images` decoded ahead.

@@ -123,6 +123,9 @@ Result<int, string> _scene_material_gpu(*Scene self, int id) {
         f[6] = t.set == 1 ? 1.0 : 0.0;
     }
     u[27] = m.mix_vertex_color ? 1.0 : 0.0;
+    // smoothstep is undefined when its two edges are the same, hence the least fade
+    u[35] = m.chroma_key_threshold > 0.0 ? m.chroma_key_threshold : 0.0;
+    u[43] = m.chroma_key_smoothing > 0.001 ? m.chroma_key_smoothing : 0.001;
     if (!g.sent || memcmp((*void)&g.last, (*void)&u, 272) != 0) {
         g.uniforms.write(0, &u, 272);
         g.last = u;

@@ -2456,6 +2456,8 @@ struct SceneMaterial {
     bool shadow_catcher;
     bool chroma_key;
     Vec3 chroma_key_color;
+    float chroma_key_threshold;
+    float chroma_key_smoothing;
     bool no_color_write;
     int color_write_mask;
     bool bloom;
